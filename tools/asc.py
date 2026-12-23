@@ -95,6 +95,10 @@ if cmd == "app":
             sys.exit(0)
     sys.exit(3)
 
+elif cmd == "paket":   # registrerar paket-id om det saknas (måste finnas innan appen kan skapas i App Store Connect)
+    paket_id(sys.argv[2], skapa=True)
+    print("paket-id", sys.argv[2], "finns")
+
 elif cmd == "setup":
     ut, app = sys.argv[2], sys.argv[3]
     ios = len(sys.argv) > 4 and sys.argv[4] == "ios"

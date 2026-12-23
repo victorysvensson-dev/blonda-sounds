@@ -125,6 +125,7 @@ jobs:
           python3 -m pip install --break-system-packages -q pyjwt cryptography requests 2>/dev/null || python3 -m pip install -q pyjwt cryptography requests
           set +e; APPID=$(python3 tools/asc.py app $PAKET); KOD=$?; set -e
           if [ $KOD = 3 ]; then
+            python3 tools/asc.py paket $PAKET
             echo "::warning::TestFlight: appen $PAKET finns inte i App Store Connect än (Appar > + > Ny app, iOS och macOS), så inget laddas upp"
             echo "finns=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -229,6 +230,7 @@ jobs:
           python3 -m pip install --break-system-packages -q pyjwt cryptography requests 2>/dev/null || python3 -m pip install -q pyjwt cryptography requests
           set +e; APPID=$(python3 tools/asc.py app $PAKET); KOD=$?; set -e
           if [ $KOD = 3 ]; then
+            python3 tools/asc.py paket $PAKET
             echo "::warning::TestFlight: appen $PAKET finns inte i App Store Connect än (Appar > + > Ny app, macOS), så inget laddas upp"
             echo "finns=0" >> "$GITHUB_OUTPUT"; exit 0
           fi

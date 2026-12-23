@@ -22,7 +22,8 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.4;stro
 select.in{appearance:none;background:var(--bg);cursor:pointer}
 @media(pointer:coarse){.k,.in{min-height:42px;border-radius:21px}.ib{width:42px;height:42px}input.in,select.in{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.app body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.app input{-webkit-user-select:text;user-select:text}
+.app body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.app input{-webkit-user-select:text;user-select:text}.app .in,.app input.in,.app select.in{font-size:13px}
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}#bk{display:none}
 #app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
 header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line)}
 #logo{width:190px;height:18px;flex:none}#ver{color:var(--mute);white-space:nowrap}
@@ -79,7 +80,7 @@ nav .n.dr{outline:2px solid var(--a);outline-offset:-2px}
 dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:22px;width:min(520px,92vw)}dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog h2{font-size:18px;font-weight:400;margin:0 0 8px}dialog p{color:var(--mute);margin:0 0 14px}dialog li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}dialog ul{list-style:none;margin:0 0 16px;padding:0}dialog li span:last-child{color:var(--mute);text-align:right}
 @media(max-width:900px){.ab{display:inline}.r{grid-template-columns:40px minmax(110px,1.5fr) minmax(70px,1fr) 46px 40px 38px 38px}.r .t,.r .l{display:none}main{grid-template-columns:176px minmax(0,1fr)}#ver{display:none}}
-@media(max-width:620px){#af{display:none}header{flex-wrap:wrap;gap:8px 10px;padding:10px 12px}#logo{width:150px;margin-right:auto}#sb{order:9;flex:1 0 100%}#q{max-width:none}
+@media(max-width:620px){#af{display:none}#app:has(#dk.open){grid-template-rows:minmax(0,1fr)}#app:has(#dk.open)>header,#app:has(#dk.open)>main{display:none}#dk.open{max-height:none;border-top:0}#dk.open #pn,#dk.fx.open #pn{max-height:none;overflow:visible}#dk.open #bk{display:inline-flex}#dk.open #wb.big #wv{height:clamp(110px,22vh,190px)}#dk.open #lp{margin-left:auto}#dn{flex:1 1 110px}#ex span{display:none}#dk:not(.open) #wv{height:52px}#logo{width:124px!important}header .k{padding:0 12px;letter-spacing:.04em}header{flex-wrap:wrap;gap:8px;padding:10px 12px}#logo{width:150px;margin-right:auto}#sb{order:9;flex:1 0 100%}#q{max-width:none}
 main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{display:flex;overflow-x:auto;padding:8px 12px;gap:6px;border:0;border-bottom:1px solid var(--line)}nav h2{display:none}nav .n{width:auto;flex:none;border:1px solid var(--line);border-radius:18px;padding:8px 13px}#nc{flex:none;width:150px;margin:0}
 .r{grid-template-columns:42px minmax(0,1fr) 42px 42px;gap:6px;padding:6px 8px}.r svg.w,.r .m{display:none}
 #fl{flex-wrap:nowrap;overflow-x:auto;padding:8px 12px}#fl>*{flex:none}#fl .sp{display:none}#wb.big #wv{height:150px}#pn{max-height:28vh;overflow-y:auto;gap:10px 14px}.c,.c.w{width:calc(50% - 7px)}.g.e{margin-left:0}#dk.fx #pn{grid-template-columns:minmax(0,1fr);max-height:42vh}#dk.fx #wb.big #wv{height:96px}#gr{height:130px}#dh .k{padding:0 9px;letter-spacing:.04em}#dk .g.e{gap:6px}#dk .g.e .k{padding:0 9px;letter-spacing:.04em}#ms{flex-wrap:nowrap;overflow-x:auto}#ms button{flex:none;white-space:nowrap;min-height:42px}#kn .c{width:calc(50% - 9px)}}
@@ -96,7 +97,7 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}n
 <symbol id="s-loop" viewBox="0 0 24 24"><path d="M5 11V9.5A2.5 2.5 0 0 1 7.500 7H18m-3-3 3 3-3 3M19 13v1.500a2.500 2.500 0 0 1-2.500 2.500H6m3 3-3-3 3-3"/></symbol>
 </defs></svg>
 <div id="app">
-<header><canvas id="logo" role="img" aria-label="BLONDA SOUNDS"></canvas><span id="ver">V0.6</span>
+<header><canvas id="logo" role="img" aria-label="BLONDA SOUNDS"></canvas><span id="ver">V0.6.1</span>
 <div id="sb"><input id="q" class="in" type="search" placeholder="Search name, type, tag, key, bpm" aria-label="Search" autocomplete="off"></div>
 <button id="sy" class="k">Library</button><button id="ad" class="k f"><svg class="i"><use href="#s-add"/></svg>Add</button><button id="af" class="ib" aria-label="Add a folder" title="Add a folder"><svg class="i"><use href="#s-dir"/></svg></button>
 <button id="th" class="ib" aria-label="Light or dark"><svg class="i"><use href="#s-sun"/></svg></button></header>
@@ -112,8 +113,8 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}n
 <div id="em"><canvas></canvas><div><h1>Your sounds go here</h1><p>Drop files, a folder or a library file. Type, key and tempo are read for you, and you can change everything. The original is always kept as a backup.</p><p class="bs"><button id="ea" class="k f">Add sounds</button><button id="ef" class="k">Add a folder</button><button id="ed" class="k">Try demo sounds</button></p></div></div>
 </section></main>
 <section id="dk" hidden aria-label="Selected sound"><div id="dh"><button id="pb" aria-label="Play or stop"><svg class="i"><use href="#s-play"/></svg></button>
-<div id="dn" draggable="true" title="Drag this sound out, with your edits"><b></b><span></span></div><button id="lp" class="ib" aria-label="Loop"><svg class="i"><use href="#s-loop"/></svg></button>
-<div class="g"><button class="k" data-tab="edit">Edit</button><button class="k" data-tab="fx">Enhance</button><button class="k" data-tab="chop">Chop</button><button class="k" data-tab="info">Info</button><button id="ex" class="k f">Export WAV</button></div></div>
+<div id="dn" draggable="true" title="Drag this sound out, with your edits"><b></b><span></span></div><button id="bk" class="k">List</button><button id="lp" class="ib" aria-label="Loop"><svg class="i"><use href="#s-loop"/></svg></button>
+<div class="g"><button class="k" data-tab="edit">Edit</button><button class="k" data-tab="fx">Enhance</button><button class="k" data-tab="chop">Chop</button><button class="k" data-tab="info">Info</button><button id="ex" class="k f">Export<span> WAV</span></button></div></div>
 <div id="wb"><canvas id="wv" aria-label="Waveform"></canvas><div id="zz"><button class="k" data-z="out" aria-label="Zoom out"><svg class="i"><use href="#s-min"/></svg></button><button class="k" data-z="in" aria-label="Zoom in"><svg class="i"><use href="#s-add"/></svg></button><button class="k" data-z="fit">Fit</button></div></div><div id="pn" hidden></div></section>
 </div>
 <div id="gh" aria-hidden="true"></div><div id="ts" role="status" hidden><span></span><button hidden>Undo</button></div>
