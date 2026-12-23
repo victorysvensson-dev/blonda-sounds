@@ -1,6 +1,6 @@
 {
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.12.0";
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.12.1";
 const S = { all: [], cols: [], kits: [], kit: null, nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
 const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {}, crop: null }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

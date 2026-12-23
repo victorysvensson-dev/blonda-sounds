@@ -2,6 +2,9 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.12.1
+- Ny ikon: vita staplar på svart med en gul, samma familj som SEQ.3, MASTER och AMALGAMATE.
+
 ## 0.12.0
 - FOLDERS, KITS och TYPES går att fälla ihop: tryck på rubriken. Hopfälld visar rubriken hur många den innehåller, och programmet minns valet.
 
