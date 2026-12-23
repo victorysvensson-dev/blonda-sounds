@@ -1,0 +1,396 @@
+{
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "V0.5";
+const S = { all: [], cols: [], nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
+const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {} }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
+const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// ---- i appen: ljuden ligger som vanliga filer i bibliotekets mapp, och Swift läser och skriver dem (Sources/Shared)
+const H = window.webkit?.messageHandlers?.sounds, nat = (c, o = {}) => H.postMessage({ c, ...o }); let APP = null;
+const send = async (blob) => { const t = uid(); for (let i = 0; i < Math.max(1, blob.size); i += 3e6) { const d = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob.slice(i, i + 3e6)); }); await nat("chunk", { t, d }); } return t; };
+const natPut = async (m, blob) => { if (m.id === "_cols") return nat("cols", { json: JSON.stringify(m.cols) }); const { like, ...a } = m, ext = blob ? extOf(blob) : (m.file || "").match(/\.[^.\/]+$/)?.[0] || ".wav", o = { id: m.id, want: `${m.type}/${clean(m.name)}${ext}`, json: JSON.stringify(a) }; if (blob) o.t = await send(blob); m.file = await nat("put", o); };
+const natFile = async (k) => { const o = k.endsWith(":o"), id = o ? k.slice(0, -2) : k, r = await fetch(`/__${o ? "orig" : "lib"}/${id}`); if (!r.ok) return undefined; const b = await r.blob(), e = (S.all.find((m) => m.id === id)?.file || ".wav").match(/\.[^.\/]+$/)?.[0] || ".wav"; return new File([b], id + (o ? "." + ({ "audio/aiff": "aif", "audio/x-aiff": "aif", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/flac": "flac", "audio/x-flac": "flac" }[b.type] || "wav") : e), { type: b.type }); };
+
+// ---- lagring: allt ligger i webbläsaren (IndexedDB). Går den inte att öppna fungerar allt, men bara tills sidan stängs.
+let db = null; const mem = new Map();
+const open = H ? Promise.resolve() : new Promise((ok) => { try { const r = indexedDB.open("blonda-sounds", 1); r.onupgradeneeded = () => { r.result.createObjectStore("meta", { keyPath: "id" }); r.result.createObjectStore("file"); }; r.onsuccess = () => { db = r.result; ok(); }; r.onerror = r.onblocked = () => ok(); } catch { ok(); } });
+const tx = (st, mode, f) => new Promise((ok, no) => { const t = db.transaction(st, mode), r = f(t); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); });
+async function put(m, blob, asIs) { if (!asIs) m.u = Date.now(); if (H) { try { return await natPut(m, blob); } catch (e) { toast("Not saved: " + (e.message || e)); throw e; } } if (blob) mem.set(m.id, blob); if (!db) return; try { await tx(["meta", "file"], "readwrite", (t) => { t.objectStore("meta").put(m); if (blob) t.objectStore("file").put(blob, m.id); }); if (blob) mem.delete(m.id); } catch { toast("Not saved: this browser is out of space"); } }
+const file = async (id) => H ? natFile(id) : mem.get(id) || (db && await tx(["file"], "readonly", (t) => t.objectStore("file").get(id)));
+const putFile = async (k, blob) => { if (H) { if (k.endsWith(":o")) await nat("orig", { id: k.slice(0, -2), ...(blob ? { ext: extOf(blob).slice(1), t: await send(blob) } : {}) }); return; } mem.set(k, blob); if (db) { await tx(["file"], "readwrite", (t) => blob ? t.objectStore("file").put(blob, k) : t.objectStore("file").delete(k)); mem.delete(k); } else if (!blob) mem.delete(k); };
+const wipe = (ids) => { if (H) return nat("del", { ids }); ids = ids.flatMap((i) => [i, i + ":o"]); ids.forEach((i) => mem.delete(i)); return db && tx(["meta", "file"], "readwrite", (t) => ids.forEach((i) => { t.objectStore("meta").delete(i); t.objectStore("file").delete(i); })); };
+const saveCols = () => put({ id: "_cols", cols: S.cols });
+
+// ---- ljud
+let ac = null, now = null; const cache = new Map();
+const ctx = () => { if (!ac) ac = new AudioContext({ sampleRate: DSP.SR }); if (ac.state !== "running") ac.resume(); return ac; };
+async function buffer(m) { if (cache.has(m.id)) { const b = cache.get(m.id); cache.delete(m.id); cache.set(m.id, b); return b; } const f = await file(m.id); if (!f) throw 0; const b = await DSP.decode(f, new OfflineAudioContext(1, 1, DSP.SR)); cache.set(m.id, b); if (cache.size > 24) cache.delete(cache.keys().next().value); return b; }
+function stop() { if (!now) return; const n = now; now = null; n.g.gain.setTargetAtTime(0, ac.currentTime, .004); n.s.onended = null; n.s.stop(ac.currentTime + .03); marks(); }
+function start(b, id, loop, from = 0, dur) { from = Math.max(0, Math.min(from, b.duration - .001)); const c = ctx(); stop(); const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = loop; s.connect(g).connect(c.destination); dur ? s.start(0, from, dur) : s.start(0, from); const me = now = { s, g, id, t: c.currentTime - from, d: b.duration, loop, part: !!dur, end: dur ? from + dur : b.duration }; s.onended = () => { if (now === me) { now = null; marks(); } }; marks(); tick(); }
+let asked = 0;
+async function play(m) { ctx(); const k = ++asked; try { const b = await buffer(m); if (k !== asked) return; const o = S.sel === m && S.buf && isEd() ? await out() : b; if (k !== asked || !o) return; start(o, m.id, S.loop && m.kind === "loop"); } catch { toast("Could not play this sound"); } }
+function toggle(m) { if (now && now.id === m.id) stop(); else play(m); }
+function marks() { $$(".r").forEach((r) => { const p = !!now && now.id === r.dataset.id; if (p !== r.classList.contains("pl")) { r.classList.toggle("pl", p); r.querySelector("use").setAttribute("href", p ? "#s-stop" : "#s-play"); } }); const p = !!now && !!S.sel && now.id === S.sel.id; $("#pb").classList.toggle("on", p); $("#pb use").setAttribute("href", p ? "#s-stop" : "#s-play"); wave(); if (S.view === "map") map(); }
+let raf = 0; const tick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (now) { wave(); tick(); } }); };
+
+// ---- prickar
+const css = (n) => { const e = tick.p || (tick.p = document.body.appendChild(Object.assign(document.createElement("i"), { hidden: true }))); e.style.color = `var(${n})`; return getComputedStyle(e).color; };
+function cv(c) { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1, w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height); return [g, r.width, r.height]; }
+const G = { B: "11110100011000111110100011000111110", L: "10000100001000010000100001000011111", O: "01110100011000110001100011000101110", N: "10001110011010110011100011000110001", D: "11100100101000110001100011001011100", A: "01110100011000111111100011000110001", S: "01111100001000001110000010000111110", U: "10001100011000110001100011000101110", " ": "0".repeat(35) };
+function logo() { const [g, w, h] = cv($("#logo")), t = "BLONDA SOUNDS", s = Math.min(h / 7, w / (t.length * 6 - 1)); g.fillStyle = css("--ink"); [...t].forEach((c, i) => [...G[c]].forEach((b, k) => { g.globalAlpha = b === "1" ? 1 : .1; g.beginPath(); g.arc((i * 6 + k % 5 + .5) * s, h / 2 + (Math.floor(k / 5) - 3) * s, s * .38, 0, 7); g.fill(); })); }
+function empty() { const c = $("#em canvas"); if ($("#em").hidden) return; const [g, w, h] = cv(c); let r = 5; const R = () => (r = r * 16807 % 2147483647) / 2147483647; g.fillStyle = css("--a"); for (let x = 0; x < w; x += 1) { const u = x / w, b = (u * 16) % 1, v = (.12 + .88 * Math.exp(-b * 4.2)) * (.45 + .55 * Math.abs(Math.sin(u * 41))) * Math.pow(Math.sin(Math.PI * u), .5) * h * .44, a = v * (.5 + .5 * R()), z = v * (.5 + .5 * R()); g.globalAlpha = .5; g.fillRect(x, h / 2 - a, 1, a + z); g.globalAlpha = 1; g.fillRect(x, h / 2 - v * .34, 1, v * .68); } }
+const spark = (m) => { const hi = m.hi || m.pk || [0], lo = m.lo || hi.map((v) => -v), n = hi.length, y = (v) => (18 - v * 17).toFixed(1); return `<svg class="w" viewBox="0 0 ${n} 36" preserveAspectRatio="none" aria-hidden="true"><path d="M0 18${hi.map((v, i) => `L${i} ${y(Math.max(.02, v))}`).join("")}L${n} 18${lo.map((v, i) => `L${i} ${y(Math.min(-.02, v))}`).reverse().join("")}Z"/></svg>`; };
+
+// ---- urval
+const list = () => {
+  const w = $("#q").value.toLowerCase().split(/\s+/).filter(Boolean), k = $("#fk").value, lo = +$("#b0").value || 0, hi = +$("#b1").value || (lo ? 999 : 0), n = S.nav;
+  let l = S.all.filter((m) => (n === "all" || (n === "fav" ? m.fav : n[0] === "t" ? m.type === n.slice(2) : m.cols.includes(n.slice(2)))) && (!S.kind || m.kind === S.kind) && (!k || m.key === k) && (!hi || (m.bpm >= lo && m.bpm <= hi)) && (!w.length || w.every((x) => hay(m).includes(x))));
+  if (S.sim) { const p = S.sim; return l.filter((m) => m !== p).map((m) => (m.like = Math.max(1, DSP.like(p, m)), m)).sort((a, b) => b.like - a.like); }
+  const s = $("#so").value; return l.sort(s === "name" ? (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) : s === "bpm" ? (a, b) => (a.bpm || 999) - (b.bpm || 999) : s === "dur" ? (a, b) => a.dur - b.dur : (a, b) => b.t - a.t);
+};
+const hay = (m) => [m.name, m.type, m.key, m.bpm ? Math.round(m.bpm) + "bpm " + Math.round(m.bpm) : "", m.kind === "loop" ? "loop" : "one-shot", ...m.tags].join(" ").toLowerCase();
+const about = (m) => [m.type, m.key, m.bpm && Math.round(m.bpm) + " bpm", len(m.dur)].filter(Boolean).join("  ");
+
+// ---- rita
+let cur = [];
+function draw() {
+  const c = {}; S.all.forEach((m) => { c[m.type] = (c[m.type] || 0) + 1; });
+  const n = (id, t, k) => `<button class="n${S.nav === id ? " on" : ""}" data-n="${esc(id)}"><span>${esc(t)}</span><i>${k}</i></button>`;
+  const typing = document.activeElement && document.activeElement.id === "nc" ? $("#nc").value : null;
+  $("#nv").innerHTML = n("all", "All sounds", S.all.length) + n("fav", "Favourites", S.all.filter((m) => m.fav).length) + `<h2>Collections</h2>` + S.cols.map((x) => n("c:" + x.id, x.name, S.all.filter((m) => m.cols.includes(x.id)).length)).join("") + `<input id="nc" class="in" placeholder="New collection" aria-label="New collection" maxlength="40">` + (S.all.length ? "<h2>Types</h2>" : "") + DSP.TYPES.filter((t) => c[t]).map((t) => n("t:" + t, t, c[t])).join("") + (S.all.some((m) => m.demo) ? `<h2>Test</h2><button class="n" data-x="demo"><span>Remove demo sounds</span></button>` : "");
+  if (typing !== null) { $("#nc").value = typing; $("#nc").focus(); }
+  cur = list(); const has = S.all.length > 0;
+  $("#em").hidden = has; $("#fl").hidden = !has; $("#ls").hidden = !has || S.view !== "list"; $("#map").hidden = $("#mt").hidden = !has || S.view !== "map";
+  $("#sim").hidden = !S.sim; if (S.sim) $("#sim b").textContent = S.sim.name;
+  $$("[data-kind]").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.kind)); $$("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
+  $("#ls").innerHTML = cur.slice(0, S.show).map((m) => `<div class="r${S.sel === m ? " on" : ""}" data-id="${m.id}"${APP && APP.platform !== "mac" ? "" : ` draggable="true"`}><button class="ib" data-a="play" aria-label="Play ${esc(m.name)}">${ic("play")}</button><div><div class="nm">${esc(m.name)}</div><div class="su">${S.sim ? m.like + " % alike " : ""}<span class="ab">${esc(about(m))} </span>${esc(m.tags.join(", "))}</div></div>${spark(m)}<span class="m t">${esc(m.type)}</span><span class="m">${esc(m.key || "")}</span><span class="m">${m.bpm ? Math.round(m.bpm) : ""}</span><span class="m l">${len(m.dur)}</span><button class="ib" data-a="sim" aria-label="Find similar" title="Find similar">${ic("sim")}</button><button class="ib fv${m.fav ? " on" : ""}" data-a="fav" aria-label="Favourite" aria-pressed="${!!m.fav}" title="Favourite">${ic("fav")}</button></div>`).join("") + (cur.length > S.show ? `<div style="padding:16px"><button class="k" data-a="more">Show more (${cur.length - S.show})</button></div>` : "") + (has && !cur.length ? `<p style="padding:26px 18px;color:var(--mute)">No sounds match. <button data-a="clr" style="text-decoration:underline">Clear filters</button></p>` : "");
+  marks(); dock(); if (S.view === "map") map(); empty();
+}
+function dock() { const m = S.sel; $("#dk").hidden = !m; if (!m) return; $("#dn b").textContent = m.name; $("#dn span").textContent = about(m); $("#lp").style.color = S.loop ? "var(--a)" : ""; $("#lp").setAttribute("aria-pressed", S.loop); $$("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab)); const big = isEd() || S.tab === "chop"; $("#wb").classList.toggle("big", big); $("#dk").classList.toggle("fx", S.tab === "fx"); if (!big) S.v = { a: 0, b: 1 }; wave(); }
+// vågen: båda kanalerna, topp (ljus) och medelnivå (hel), tidslinje, slag, fades. Bilden ritas om bara när något ändrats; spelhuvudet läggs ovanpå.
+const TOP = 20, BAR = 10; let pk = null, pic = null;
+const span = () => S.v.b - S.v.a, factor = () => S.e.time * (S.e.keep ? 1 : Math.pow(2, -S.e.pitch / 12)), fades = () => { const k = 1 / (S.buf.duration * factor()), l = S.e.fi * k, r = S.e.fo * k; return S.e.rev ? [r, l] : [l, r]; };
+function gainNow() { const e = S.e; if (!e.norm) return Math.pow(10, e.gain / 20); const d = S.buf.duration * DSP.SR; let m = 1e-9; for (const k of pk.k) m = Math.max(m, Math.abs(DSP.column(k, e.a * d, e.b * d)[0]), Math.abs(DSP.column(k, e.a * d, e.b * d)[1])); return .891 / m; }
+function wave() {
+  if ($("#dk").hidden || !S.sel) return; const c = $("#wv"), r = c.getBoundingClientRect(), dp = devicePixelRatio || 1, W = Math.max(1, Math.round(r.width * dp)), H = Math.max(1, Math.round(r.height * dp)), b = S.buf, w = r.width, h = r.height;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext("2d");
+  if (b && (!pk || pk.b !== b)) pk = { b, k: DSP.blocks(b) };
+  const key = JSON.stringify([S.sel.id, !!b, W, H, S.tab, S.v, isEd() && [S.e, S.cmp, rend && rend.n], S.tab === "chop" && S.cuts, S.sel.bpm, S.sel.kind, css("--ink"), document.fonts?.status]);
+  if (!pic || pic.key !== key) { const o = pic?.o || document.createElement("canvas"); o.width = W; o.height = H; const q = o.getContext("2d"); q.scale(dp, dp); if (b) still(q, w, h, dp); pic = { key, o }; }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.drawImage(pic.o, 0, 0); g.scale(dp, dp);
+  if (now && b && now.id === S.sel.id) { let t = ac.currentTime - now.t; t = now.loop ? t % now.d : Math.min(t, now.end); let f = t / now.d; if (isEd()) { f = Math.min(1, t / (rend?.body || now.d)); f = S.e.a + (S.e.rev ? 1 - f : f) * (S.e.b - S.e.a); } const x = (f - S.v.a) / span() * w; if (x >= 0 && x <= w) { g.fillStyle = css("--a"); g.fillRect(x - .75, 0, 1.5, h); g.beginPath(); g.moveTo(x - 6, 0); g.lineTo(x + 6, 0); g.lineTo(x, 8); g.fill(); } }
+}
+function still(g, w, h, dp) {
+  const b = S.buf, e = S.e, ed = isEd(), R = ed && shown(), big = !!S.tab && S.tab !== "info", N = b.length, X = (u) => (u - S.v.a) / span() * w, ink = css("--ink"), mute = css("--mute"), a = css("--a"), red = css("--clip"), top = big ? TOP : 0, bot = h - (big ? BAR : 0), nc = pk.k.length, lh = (bot - top) / nc, d = b.duration;
+  if (ed) { g.fillStyle = css("--sf"); g.fillRect(X(e.a), top, X(e.b) - X(e.a), bot - top); }
+  if (big) {   // tidslinje; loopar med tempo får även slag och takter
+    const beat = S.sel.kind === "loop" && S.sel.bpm ? 60 / S.sel.bpm : 0, vis = d * span(), min = vis / w * 70, line = (t, al) => { g.globalAlpha = al; g.fillStyle = ink; g.fillRect(X(t / d), top, 1, bot - top); };
+    g.font = "11px 'BLONDA Mono',monospace"; g.textBaseline = "middle"; let st, lab;
+    if (beat) { st = beat; while (st < min) st *= 2; while (st / 2 >= min && st > beat / 4) st /= 2; lab = (t) => { const q = Math.round(t / beat * 4) / 4; return Math.floor(q / 4) + 1 + "." + (Math.floor(q % 4) + 1) + (q % 1 ? "." + (q % 1 * 4 + 1) : ""); }; if (beat / vis * w > 9) for (let t = Math.ceil(S.v.a * d / beat) * beat; t < S.v.b * d; t += beat) line(t, Math.round(t / beat) % 4 ? .08 : .22); }
+    else { const p = Math.pow(10, Math.floor(Math.log10(min))); st = [1, 2, 5, 10].map((k) => k * p).find((k) => k >= min); lab = (t) => st < .1 ? (t * 1000).toFixed(st < .001 ? 1 : 0) + " ms" : t >= 60 ? Math.floor(t / 60) + ":" + String(Math.round(t % 60)).padStart(2, "0") : t.toFixed(st < 1 ? 1 : 0) + " s"; }
+    for (let i = Math.ceil(S.v.a * d / st - 1e-6); i * st < S.v.b * d; i++) { const x = X(i * st / d); if (!beat) line(i * st, .08); g.globalAlpha = 1; g.fillStyle = mute; g.fillRect(x, 0, 1, top - 4); g.fillText(lab(i * st), x + 5, 8); }
+    g.globalAlpha = .3; g.fillStyle = ink; g.fillRect(0, top - 1, w, 1);
+  }
+  const G = ed && !R ? gainNow() : 1, [fl, fr] = ed ? fades() : [0, 0], at = (u) => { const f = (u - e.a) / (e.b - e.a); return (e.rev ? 1 - f : f) * R.body * DSP.SR; }, n = Math.round(w * dp), spp = N * span() / n;
+  pk.k.forEach((k, ci) => {
+    const cy = top + lh * (ci + .5), am = lh / 2 - 3; g.globalAlpha = .28; g.fillStyle = ink; g.fillRect(0, cy - .5, w, 1); if (ci) { g.globalAlpha = .18; g.fillRect(0, top + lh * ci, w, 1); }
+    if (big) { g.globalAlpha = .1; const q = am * .5012; g.fillRect(0, cy - q, w, 1); g.fillRect(0, cy + q, w, 1); }
+    const amp = (u) => { if (!ed || u < e.a || u > e.b) return 1; return G * Math.min(1, fl ? (u - e.a) / fl : 1, fr ? (e.b - u) / fr : 1); }, cl = (v) => Math.max(-1, Math.min(1, v));
+    if (spp < 1.5) {   // så nära att varje prov syns: rita själva kurvan
+      g.globalAlpha = 1; g.strokeStyle = ink; g.lineWidth = 1.4; g.beginPath(); const val = (i) => { const u = i / N; return R && u >= e.a && u < e.b ? R.k[Math.min(ci, R.k.length - 1)].x[Math.round(at(u))] || 0 : k.x[i] * amp(u); }, s0 = Math.max(0, Math.floor(S.v.a * N) - 1), s1 = Math.min(N - 1, Math.ceil(S.v.b * N) + 1); for (let i = s0; i <= s1; i++) { const u = i / N, y = cy - cl(val(i)) * am; i === s0 ? g.moveTo(X(u), y) : g.lineTo(X(u), y); } g.stroke();
+      if (spp < .14 / dp * dp) { g.fillStyle = ink; for (let i = s0; i <= s1; i++) { g.beginPath(); g.arc(X(i / N), cy - cl(val(i)) * am, 2.2, 0, 7); g.fill(); } }
+      return;
+    }
+    for (let i = 0; i < n; i++) {
+      const u = S.v.a + (i + .5) / n * span(), s = S.v.a * N + i * spp, inn = !ed || (u >= e.a && u <= e.b), use = R && inn, p0 = use ? at(u - .5 / n * span()) : s, p1 = use ? at(u + .5 / n * span()) : s + spp, [hi, lo, rm] = DSP.column(use ? R.k[Math.min(ci, R.k.length - 1)] : k, Math.min(p0, p1), Math.max(p0, p1)), q = use ? 1 : amp(u), y0 = cy - cl(hi * q) * am, y1 = cy - cl(lo * q) * am, x = i / dp, px = 1 / dp;
+      g.fillStyle = ink; g.globalAlpha = inn ? .5 : .16; g.fillRect(x, y0, px, Math.max(px, y1 - y0));
+      const m = Math.min(1, rm * q) * am; g.globalAlpha = inn ? 1 : .2; g.fillRect(x, Math.max(y0, cy - m), px, Math.max(px, Math.min(y1, cy + m) - Math.max(y0, cy - m)));
+      if (inn && Math.max(hi, -lo) * q > 1.0001) { g.globalAlpha = 1; g.fillStyle = red; g.fillRect(x, cy - am, px, 3); g.fillRect(x, cy + am - 3, px, 3); }
+    }
+  });
+  g.globalAlpha = 1;
+  if (ed) {
+    const xa = X(e.a), xb = X(e.b), xl = X(e.a + fl), xr = X(e.b - fr); g.strokeStyle = a; g.lineWidth = 1.5;
+    if (fl) { g.beginPath(); g.moveTo(xa, bot); g.lineTo(xl, top); g.stroke(); } if (fr) { g.beginPath(); g.moveTo(xr, top); g.lineTo(xb, bot); g.stroke(); }
+    g.fillStyle = a; g.fillRect(xa, top, 2, bot - top); g.fillRect(xb - 2, top, 2, bot - top);
+    for (const [x, s] of [[xa, 1], [xb, -1]]) { const y = (top + bot) / 2 - 15; g.fillStyle = a; g.fillRect(s > 0 ? x : x - 11, y, 11, 30); g.fillStyle = "#101010"; g.fillRect(x + s * 4 - .5, y + 9, 1, 12); g.fillRect(x + s * 7 - .5, y + 9, 1, 12); }
+    for (const x of [Math.max(xl, xa + 7), Math.min(xr, xb - 7)]) { g.fillStyle = a; g.fillRect(x - 5, top, 10, 10); }
+  }
+  if (S.tab === "chop") S.cuts.forEach((c, i) => { const x = X(c); g.fillStyle = a; g.fillRect(x, top, 1.5, bot - top); const t = String(i + 1), tw = 9 + t.length * 7; g.fillRect(x, top, tw, 15); g.fillStyle = "#101010"; g.font = "11px 'BLONDA Mono',monospace"; g.textBaseline = "middle"; g.fillText(t, x + 5, top + 8); });
+  if (big && span() < .9999) { g.fillStyle = ink; g.globalAlpha = .1; g.fillRect(0, h - 7, w, 7); g.globalAlpha = .6; g.fillRect(S.v.a * w, h - 7, Math.max(12, span() * w), 7); g.globalAlpha = 1; }
+}
+function zoom(k, at = .5) { if (!S.buf) return; const c = S.v.a + at * span(), s = Math.min(1, Math.max(24 / S.buf.length, span() * k)); let a = c - at * s; a = Math.max(0, Math.min(1 - s, a)); S.v = { a, b: a + s }; wave(); }
+function pan(d) { const s = span(), a = Math.max(0, Math.min(1 - s, S.v.a + d)); S.v = { a, b: a + s }; wave(); }
+
+// karta: vänster mörkt, höger ljust, upp långt
+let pts = [];
+function map() {
+  const [g, w, h] = cv($("#map")), ink = css("--ink"), a = css("--a"), P = 14, taken = new Set(); g.fillStyle = ink; g.globalAlpha = .1;
+  for (let x = P; x < w; x += P) for (let y = P; y < h; y += P) { g.beginPath(); g.arc(x, y, 1.1, 0, 7); g.fill(); }
+  const l = S.sim ? [S.sim, ...cur] : cur, W = Math.floor(w / P) - 4, H = Math.floor(h / P) - 5;
+  pts = l.slice(0, 1500).map((m) => { let x = 2 + Math.round(Math.min(1, Math.max(0, Math.log2(m.bright / 50) / 8.4)) * W), y = 2 + Math.round((1 - Math.min(1, Math.max(0, Math.log2(m.dur / .1) / 7))) * H); for (let r = 0, t = 0; taken.has(x + "," + y) && t < 400; t++) { r += .35; const q = t * 2.4; const nx = x + Math.round(Math.cos(q) * r / 3), ny = y + Math.round(Math.sin(q) * r / 3); if (nx > 0 && ny > 0 && nx < W + 4 && ny < H + 4) { x = nx; y = ny; } } taken.add(x + "," + y); return { m, x: x * P, y: y * P }; });
+  if (S.sim && pts[0]) { g.strokeStyle = a; g.globalAlpha = .8; pts.slice(1, 7).forEach((p) => { g.beginPath(); g.moveTo(pts[0].x, pts[0].y); g.lineTo(p.x, p.y); g.stroke(); }); }
+  g.globalAlpha = 1; g.font = "13px 'BLONDA Mono',monospace"; let lab = null;
+  for (const p of pts) { const on = now && now.id === p.m.id, s = S.sel === p.m; g.fillStyle = on || s ? a : ink; g.beginPath(); g.arc(p.x, p.y, on ? 8 : p.m.kind === "loop" ? 5.5 : 4, 0, 7); g.fill(); if (on || (s && !lab)) lab = p; }
+  if (lab) { const t = lab.m.name.slice(0, 40), tw = g.measureText(t).width; const x = Math.min(w - tw - 12, Math.max(6, lab.x + 14)); g.fillStyle = css("--bg"); g.fillRect(x - 5, lab.y - 24, tw + 10, 20); g.fillStyle = ink; g.fillText(t, x, lab.y - 9); }
+}
+const near = (ev) => { const r = $("#map").getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let b = null, d = 484; for (const p of pts) { const q = (p.x - x) ** 2 + (p.y - y) ** 2; if (q < d) { d = q; b = p; } } return b && b.m; };
+let gl = null, dn = false;
+$("#map").onpointerdown = (e) => { dn = true; $("#map").setPointerCapture(e.pointerId); const m = near(e); gl = m; if (m) { select(m); play(m); } else stop(); };
+$("#map").onpointermove = (e) => { if (!dn) return; const m = near(e); if (m && m !== gl) { gl = m; select(m); play(m); } }; $("#map").onpointerup = $("#map").onpointercancel = () => { dn = false; };
+
+// ---- välja, redigera
+async function select(m) {
+  if (S.sel === m) return; S.sel = m; S.cmp = false; S.e = NEW(); S.undo = []; S.cuts = []; S.buf = null; S.v = { a: 0, b: 1 }; pk = null; rend = null;
+  $$(".r").forEach((r) => r.classList.toggle("on", r.dataset.id === m.id)); dock(); panel();
+  try { const b = await buffer(m); if (S.sel !== m) return; S.buf = b; if (S.tab === "chop") cut("hits"); if (isEd()) out(); wave(); } catch { toast("Could not read this sound"); }
+}
+// Det färdiga ljudet räknas fram en gång per inställning. Utan ENHANCE sker det direkt; med ENHANCE i bakgrunden, och null betyder att inställningen hann ändras.
+let rend = null, job = null, rn = 0, last = null; const okey = () => JSON.stringify([S.sel?.id, S.sel?.v, S.e, S.tab === "fx"]), region = (e) => JSON.stringify([e.a, e.b, e.rev, e.pitch, e.time, e.keep]);
+const shown = () => (S.cmp || !rend || rend.s !== S.sel || rend.buf !== S.buf || rend.r !== region(S.e) ? null : rend);
+function out() {
+  const k = okey(); if (rend && rend.key === k && rend.buf === S.buf) return Promise.resolve(S.cmp ? flat() : rend.b); if (job && job.k === k) return job.p;
+  const s = S.sel, buf = S.buf, e = JSON.parse(JSON.stringify(S.e)), need = FX.any(e.fx) || S.tab === "fx", done = (b, body, x) => { if (S.sel !== s || S.buf !== buf || okey() !== k) return null; rend = { key: k, s, buf, r: region(e), b, body, k: DSP.blocks(b), n: ++rn, x }; busyFx(false); wave(); graph(); return S.cmp ? flat() : b; };
+  if (!need) { const b = DSP.render(buf, e); job = null; return Promise.resolve(done(b, b.duration)); }
+  busyFx(true); const d = DSP.render(buf, { ...e, fi: 0, fo: 0, gain: 0, norm: false }), ch = (i) => d.getChannelData(i).slice(), T = e.time * (e.keep ? 1 : Math.pow(2, -e.pitch / 12));
+  const p = FX.run({ l: ch(0), r: d.numberOfChannels > 1 ? ch(1) : null, fx: e.fx, fi: e.fi, fo: e.fo, loop: s.kind === "loop", bpm: (s.bpm || 120) / T }).then((r) => {
+    if (!r) return null; const o = new AudioBuffer({ length: r.l.length, sampleRate: DSP.SR, numberOfChannels: r.r ? 2 : 1 }); o.copyToChannel(r.l, 0); if (r.r) o.copyToChannel(r.r, 1); return done(DSP.finish(o, e), r.body / DSP.SR, r);
+  }).catch((x) => { busyFx(false); toast("Enhance could not run here: " + x.message, null, 9000); return null; }).finally(() => { if (job?.k === k) job = null; });
+  job = { k, p }; return p;
+}
+// före: samma utsnitt utan effekter, lika starkt som efter, så att man hör skillnaden och inte bara nivån
+function flat() { if (rend.f) return rend.f; const b = DSP.render(S.buf, { ...S.e, gain: 0, norm: false }); return (rend.f = DSP.scale(b, DSP.rms(rend.b) / DSP.rms(b))); }
+const busyFx = (on) => { $("#dk").classList.toggle("wk", on); };
+const keep = () => { const k = JSON.stringify(S.e); if (S.undo[S.undo.length - 1] !== k) S.undo.push(k); };
+let et = 0; const edited = () => { wave(); vals(); clearTimeout(et); et = setTimeout(async () => { const b = isEd() && S.buf && await out(); if (!b) return; if (now && S.sel && now.id === S.sel.id && isEd()) { const t = ac.currentTime - now.t, f = (now.loop ? t % now.d : Math.min(t, now.d)) / now.d, l = now.loop; start(b, S.sel.id, l, Math.min(f, .98) * b.duration); } }, 130); };
+const base = () => S.sel.bpm || 0, F = { gain: (v) => (v > 0 ? "+" : "") + v.toFixed(1) + " dB", pitch: (v) => (v > 0 ? "+" : "") + v + " st", fi: (v) => v.toFixed(2) + " s", fo: (v) => v.toFixed(2) + " s", time: (v) => base() ? (base() / v).toFixed(1) + " bpm" : Math.round(v * 100) + " %" };
+const sl = (id, t, a, b, s) => `<label class="c"><span>${t}<output id="o-${id}"></output></span><input type="range" id="e-${id}" min="${a}" max="${b}" step="${s}"></label>`;
+function vals() { if (!isEd()) return; $("[data-e=undo]").disabled = !S.undo.length; for (const k of ["reset", "over", "save"]) $(`[data-e=${k}]`).disabled = !dirty(); if (S.tab === "fx") return fxVals(); for (const k in F) { const v = S.e[k]; $("#e-" + k).value = k === "time" ? -Math.log2(v) : v; $("#o-" + k).textContent = F[k](v); } for (const k of ["rev", "norm", "keep"]) $(`[data-e=${k}]`).classList.toggle("on", S.e[k]);}
+const FOOT = `<div class="g e"><button class="k" data-e="undo">Undo</button><button class="k" data-e="reset">Reset</button><button class="k" data-e="save">Save as new</button><button class="k f" data-e="over">Save</button></div>`;
+// ---- ENHANCE
+const nrm = (q, v) => q[5] ? Math.log(v / q[1]) / Math.log(q[2] / q[1]) : (v - q[1]) / (q[2] - q[1]), abs = (q, x) => { const v = q[5] ? q[1] * Math.pow(q[2] / q[1], x) : q[1] + x * (q[2] - q[1]); return Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100; };
+const show = (q, v) => q[4] === "Hz" ? (q[0] === "Low cut" && v <= 10.5 ? "Off" : v >= 1000 ? (v / 1000).toFixed(1) + " kHz" : Math.round(v) + " Hz") : q[4] === "dB" ? (v > 0 ? "+" : "") + v.toFixed(1) + " dB" : q[4] === "%" ? Math.round(v) + " %" : q[4] === ":1" ? v.toFixed(1) + ":1" : q[4] === "ms" ? (v < 10 ? v.toFixed(1) : Math.round(v)) + " ms" : v.toFixed(2);
+const peakDb = () => 20 * Math.log10(Math.max(1e-5, DSP.peak(S.buf, S.e.a, S.e.b))), modOf = () => FX.by[S.mod], valOf = () => S.e.fx[S.mod]?.p || modOf().p.map((q) => q[3]);
+// EQ visar rattarna för den punkt man tagit i; de andra modulerna visar alla
+const knobs = () => S.mod === "eq" ? [0, ...EQP[S.nd], ...(S.nd > 0 && S.nd < 4 ? [EQP[S.nd][1] + 1] : []), 14] : modOf().p.map((_, i) => i);
+function fxPanel() {
+  const m = modOf(), on = S.e.fx[S.mod]?.on;
+  return `<div id="fxl"><canvas id="gr" aria-label="Spectrum"></canvas><div id="st"></div></div><div id="fxr"><div class="g"><button class="k f" data-f="auto">Auto</button><select id="fp" class="in" aria-label="Preset"><option value="">Presets</option>${Object.keys(FX.PRE).map((k) => `<option>${k}</option>`).join("")}</select><button class="k${S.cmp ? " on" : ""}" data-f="cmp" aria-pressed="${S.cmp}" title="Hear the sound before the changes, equally loud">Before</button></div>
+<div id="ms">${FX.M.map((x) => `<button data-m="${x.id}" class="${S.mod === x.id ? "on" : ""}${S.e.fx[x.id]?.on ? " lit" : ""}"><i></i>${x.n}</button>`).join("")}</div>
+<div id="mk"><div class="g"><button class="k${on ? " on" : ""}" data-f="on" aria-pressed="${!!on}">${on ? "On" : "Off"}</button><span>${m.d}</span></div><div id="kn">${knobs().map((i) => [m.p[i], i]).map(([q, i]) => `<label class="c"><span>${q[0]}<output id="xo-${i}"></output></span><input type="range" id="x-${i}" min="0" max="1" step="0.001" aria-label="${m.n} ${q[0]}"></label>`).join("")}</div></div></div>` + FOOT;
+}
+function fxVals() { const m = modOf(), v = valOf(); knobs().forEach((i) => { const q = m.p[i]; $("#x-" + i).value = nrm(q, v[i]); $("#xo-" + i).textContent = show(q, v[i]); }); graph(); }
+// spektrum före (tunt) och efter (fyllt), med EQ-kurvan och dess punkter ovanpå
+const EQP = [[1, 2], [3, 4], [6, 7], [9, 10], [12, 13]]; let gsz = [1, 1];
+const gx = (f) => Math.log(f / 20) / Math.log(1000) * gsz[0], gy = (d) => gsz[1] / 2 - d / 15 * gsz[1] / 2;
+function graph() {
+  const c = $("#gr"); if (!c || S.tab !== "fx") return; const [g, w, h] = cv(c); gsz = [w, h - 16]; const H = h - 16, ink = css("--ink"), a = css("--a"), mute = css("--mute"), x = rend && rend.s === S.sel ? rend.x : null;
+  g.font = "11px 'BLONDA Mono',monospace"; for (const [f, t] of [[50, "50"], [100, "100"], [500, "500"], [1000, "1k"], [5000, "5k"], [10000, "10k"]]) { g.globalAlpha = .12; g.fillStyle = ink; g.fillRect(gx(f), 0, 1, H); g.globalAlpha = 1; g.fillStyle = mute; g.fillText(t, gx(f) - 6, h - 3); }
+  g.globalAlpha = .18; g.fillStyle = ink; g.fillRect(0, H / 2, w, 1); g.globalAlpha = 1;
+  if (x) { const top = Math.max(...x.after.sp, ...x.before.sp), Y = (v) => Math.min(H, Math.max(0, (top + 4 - v) / 66 * H)), line = (sp) => { g.beginPath(); sp.forEach((v, i) => { const X = i / (sp.length - 1) * w; i ? g.lineTo(X, Y(v)) : g.moveTo(X, Y(v)); }); }; line(x.after.sp); g.lineTo(w, H); g.lineTo(0, H); g.globalAlpha = .28; g.fillStyle = ink; g.fill(); g.globalAlpha = .75; line(x.before.sp); g.strokeStyle = mute; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1; }
+  if (S.mod === "eq") { const p = valOf(), on = S.e.fx.eq?.on; g.globalAlpha = on ? 1 : .45; g.strokeStyle = a; g.lineWidth = 2; g.beginPath(); for (let X = 0; X <= w; X += 2) { const y = gy(Math.max(-15, Math.min(15, DSP.eqDb(p, 20 * Math.pow(1000, X / w))))); X ? g.lineTo(X, y) : g.moveTo(X, y); } g.stroke(); EQP.forEach(([f, d], i) => { g.fillStyle = a; g.beginPath(); g.arc(gx(p[f]), gy(p[d]), i === S.nd ? 7 : 5, 0, 7); g.fill(); }); g.globalAlpha = 1; }
+  const db = (v) => v > -120 ? v.toFixed(1) : "–", s = $("#st"); if (x) { const pk = 20 * Math.log10(Math.max(1e-6, rend.pk ??= DSP.peak(rend.b, 0, 1))); s.textContent = `Peak ${db(x.before.peak)} to ${db(pk)} dB` + (x.before.lufs > -69 && x.after.lufs > -69 ? `   Loudness ${db(x.before.lufs)} to ${db(x.after.lufs + (S.e.norm || S.e.gain ? pk - x.after.peak : 0))} LUFS` : "") + (!x.quiet && S.e.fx.noise?.on ? "   Noise clean found no quiet part to learn from, so it did nothing" : ""); }
+}
+function fxClick(d) {
+  if (d.m) { S.mod = d.m; return panel(); }
+  if (d.f === "cmp") { S.cmp = !S.cmp; panel(); return edited(); }
+  keep(); if (d.f === "auto") { S.e.fx = FX.auto(S.sel.type, peakDb(), S.sel.kind); S.e.norm = true; const f = Object.keys(S.e.fx); if (!f.includes(S.mod)) S.mod = f[0]; toast("Auto set " + f.map((k) => FX.by[k].n).join(", ") + ". Change anything you like."); }
+  if (d.f === "on") { const x = S.e.fx[S.mod]; if (x) x.on = !x.on; else S.e.fx[S.mod] = FX.std(S.mod, { Threshold: S.mod === "comp" ? Math.max(-40, peakDb() - 14) : S.mod === "ess" ? Math.max(-60, peakDb() - 32) : undefined }); }
+  S.cmp = false; panel(); edited();
+}
+let node = null; const gdown = (e) => { if (e.target.id !== "gr" || S.mod !== "eq") return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, p = valOf(); let b = null, d = 26; EQP.forEach(([f, g], i) => { const q = Math.hypot(gx(p[f]) - x, gy(p[g]) - y); if (q < d) { d = q; b = i; } }); if (b === null) return; e.preventDefault(); keep(); node = b; e.target.setPointerCapture(e.pointerId); if (S.nd !== b) { S.nd = b; const t = document.createElement("div"); t.innerHTML = fxPanel(); $("#kn").innerHTML = t.querySelector("#kn").innerHTML; } vals(); };
+const gmove = (e) => { if (node === null || e.target.id !== "gr") return; const r = e.target.getBoundingClientRect(), [f, g] = EQP[node], P = FX.by.eq.p, cl = (q, v) => Math.min(q[2], Math.max(q[1], v)), p = valOf().slice(); p[f] = Math.round(cl(P[f], 20 * Math.pow(1000, (e.clientX - r.left) / gsz[0]))); p[g] = Math.round(cl(P[g], (gsz[1] / 2 - (e.clientY - r.top)) / (gsz[1] / 2) * 15) * 10) / 10; const was = S.e.fx.eq?.on; S.e.fx.eq = { on: true, p }; if (!was) { $("[data-m=eq]").classList.add("lit"); const b = $("[data-f=on]"); b.classList.add("on"); b.textContent = "On"; } edited(); };
+function panel() {
+  const p = $("#pn"), m = S.sel; p.hidden = !S.tab || !m; if (p.hidden) { p.innerHTML = ""; return; }
+  if (S.tab === "edit") { const mx = Math.min(5, Math.max(.05, m.dur)).toFixed(2); p.innerHTML = sl("gain", "Gain", -24, 12, .5) + sl("pitch", "Pitch", -24, 24, 1) + sl("time", "Tempo", -1, 1, .005) + sl("fi", "Fade in", 0, mx, .01) + sl("fo", "Fade out", 0, mx, .01) + `<div class="g"><button class="k" data-e="keep" title="Pitch without changing the length">Keep length</button><button class="k" data-e="rev">Reverse</button><button class="k" data-e="norm">Normalize</button><button class="k" data-e="sil">Trim silence</button></div>` + FOOT; vals(); }
+  else if (S.tab === "fx") { p.innerHTML = fxPanel(); vals(); }
+  else if (S.tab === "chop") p.innerHTML = `<div class="g">${[["hits", "On the hits"], [4, "4"], [8, "8"], [16, "16"]].map(([k, t]) => `<button class="k${S.cm == k ? " on" : ""}" data-c="${k}">${t}</button>`).join("")}</div><span style="color:var(--mute)">Drag a line to move it, double-tap to add or remove.</span><div class="g e"><button class="k f" data-c="save">Save ${S.cuts.length} parts</button></div><div id="pads">${S.cuts.map((_, i) => `<button data-p="${i}">${i + 1}</button>`).join("")}</div>`;
+  else p.innerHTML = `<label class="c w"><span>Name</span><input id="i-name" class="in" value="${esc(m.name)}"></label><label class="c"><span>Type</span><select id="i-type" class="in">${DSP.TYPES.map((t) => `<option${t === m.type ? " selected" : ""}>${t}</option>`).join("")}</select></label><label class="c"><span>Kind</span><select id="i-kind" class="in"><option value="shot">One-shot</option><option value="loop"${m.kind === "loop" ? " selected" : ""}>Loop</option></select></label><label class="c"><span>Key<output>${m.guess.key ? "guessed" : ""}</output></span><select id="i-key" class="in">${keys("None", m.key)}</select></label><label class="c"><span>Tempo<output>${m.guess.bpm ? "guessed" : ""}</output></span><input id="i-bpm" class="in" inputmode="decimal" value="${m.bpm || ""}"></label><label class="c w"><span>Tags, with commas</span><input id="i-tags" class="in" value="${esc(m.tags.join(", "))}"></label><div class="g">${S.cols.map((c) => `<button class="k${m.cols.includes(c.id) ? " on" : ""}" data-col="${c.id}">${esc(c.name)}</button>`).join("")}</div><div class="g e">${m.o ? `<button class="k" data-back>Restore original</button>` : ""}<button class="k" data-del>Delete sound</button></div>`;
+}
+const keys = (t, v) => `<option value="">${t}</option>` + ["", "m"].map((s) => DSP.NOTES.map((n) => `<option${n + s === v ? " selected" : ""}>${n + s}</option>`).join("")).join("");
+function cut(k) { S.cm = k; if (!S.buf) return; if (k === "hits") { const h = DSP.hits(DSP.mono(S.buf)).at.map((x) => x / S.buf.length).slice(0, 32); S.cuts = h.length && h[0] < .02 ? [0, ...h.slice(1)] : [0, ...h]; } else S.cuts = Array.from({ length: +k }, (_, i) => i / k); panel(); wave(); }
+const part = (i) => [S.cuts[i], S.cuts[i + 1] ?? 1];
+async function addEdited(name, b, src, extra) { const blob = DSP.wav(b), a = DSP.analyse(b, ""), m = { ...a, type: src.type, key: "", bpm: 0, id: uid(), name, t: Date.now(), fav: false, tags: [...src.tags], cols: [...src.cols], from: src.id, demo: src.demo, guess: {}, ...extra }; await put(m, blob); S.all.push(m); return m; }
+const shift = (k, st) => { if (!k) return ""; const mi = k.endsWith("m"), n = DSP.NOTES.indexOf(mi ? k.slice(0, -1) : k); return DSP.NOTES[((n + st) % 12 + 12) % 12] + (mi ? "m" : ""); };
+
+$("#pn").addEventListener("pointerdown", (e) => { if (e.target.type === "range") keep(); const p = e.target.dataset.p; if (p !== undefined && S.buf) { const [a, b] = part(+p), d = S.buf.duration; start(S.buf, S.sel.id, false, a * d, (b - a) * d); } });
+$("#pn").addEventListener("keydown", (e) => { if (e.target.type === "range" && e.key.startsWith("Arrow")) keep(); if (e.target.dataset.p && e.key === "Enter") { const [a, b] = part(+e.target.dataset.p), d = S.buf.duration; start(S.buf, S.sel.id, false, a * d, (b - a) * d); } });
+$("#pn").addEventListener("pointerdown", gdown); $("#pn").addEventListener("pointermove", gmove); for (const t of ["pointerup", "pointercancel"]) $("#pn").addEventListener(t, () => { node = null; });
+$("#pn").addEventListener("input", (e) => { const k = e.target.id; if (k.startsWith("x-")) { const i = +k.slice(2), was = S.e.fx[S.mod], p = valOf().slice(); p[i] = abs(modOf().p[i], +e.target.value); S.e.fx[S.mod] = { on: true, p }; if (!was?.on) panelKeep(k); return edited(); } if (k.startsWith("e-")) { const n = k.slice(2), v = +e.target.value; S.e[n] = n === "time" ? Math.pow(2, -v) : v; edited(); } });
+const panelKeep = () => { $(`[data-m=${S.mod}]`).classList.add("lit"); const b = $("[data-f=on]"); b.classList.add("on"); b.textContent = "On"; };
+$("#pn").addEventListener("change", (e) => { const k = e.target.id, m = S.sel, v = e.target.value.trim(); if (k === "fp" && v) { keep(); S.e.fx = FX.make(FX.PRE[v](peakDb())); S.cmp = false; S.mod = Object.keys(S.e.fx)[0]; panel(); $("#fp").value = v; edited(); return toast(v + " is set. Change anything you like."); } if (!k.startsWith("i-")) return; if (k === "i-name") { if (v) m.name = v; } else if (k === "i-tags") m.tags = [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))]; else if (k === "i-bpm") { m.bpm = Math.max(0, Math.min(400, parseFloat(v.replace(",", ".")) || 0)); m.guess.bpm = false; } else { m[k.slice(2)] = v; m.guess[k.slice(2)] = false; } put(m); draw(); });
+$("#pn").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"), m = S.sel; if (!b || !m) return; const d = b.dataset;
+  if ((d.m || d.f) && S.buf) return fxClick(d);
+  if (d.e && S.buf) {
+    if (d.e === "undo") { S.e = JSON.parse(S.undo.pop()); if (S.tab === "fx") panel(); return edited(); }
+    if (d.e === "reset") { keep(); S.e = NEW(); S.cmp = false; if (S.tab === "fx") panel(); return edited(); }
+    if (d.e === "sil") { const [a, z] = DSP.silence(S.buf); keep(); S.e.a = a; S.e.b = z; return edited(); }
+    if (d.e === "over") return overwrite(m);
+    if (d.e === "save") { S.cmp = false; const b = await out(), x = S.e; if (!b || S.sel !== m) return; const name = m.name.replace(/ edit( \d+)?$/, ""), n = S.all.filter((y) => y.name.startsWith(name + " edit")).length; const nm = await addEdited(name + " edit" + (n ? " " + (n + 1) : ""), b, m, { kind: m.kind, ...after(m, x) }); draw(); select(nm); return toast("Saved as a new sound"); }
+    keep(); S.e[d.e] = !S.e[d.e]; edited();
+  } else if (d.c === "save" && S.buf) { const n = S.cuts.length, bf = S.buf, cs = S.cuts.map((_, i) => part(i)); b.disabled = true; for (let i = 0; i < n; i++) await addEdited(`${m.name} ${String(i + 1).padStart(2, "0")}`, DSP.render(bf, { ...NEW(), a: cs[i][0], b: cs[i][1], fo: .003 }), m, { kind: "shot", ...(DSP.DRUM.has(m.type) ? { type: DSP.analyse(DSP.render(bf, { ...NEW(), a: cs[i][0], b: cs[i][1] }), "one-shot").type, guess: { type: true } } : {}) }); draw(); panel(); toast(n + " parts saved in the library"); }
+  else if (d.c) cut(d.c);
+  else if (d.col) { m.cols = m.cols.includes(d.col) ? m.cols.filter((x) => x !== d.col) : [...m.cols, d.col]; put(m); draw(); panel(); }
+  else if ("del" in d) remove([m]); else if ("back" in d) restore(m);
+});
+const after = (m, x) => ({ key: shift(m.key, x.pitch), bpm: m.bpm ? Math.round(m.bpm / x.time / (x.keep ? 1 : Math.pow(2, -x.pitch / 12)) * 10) / 10 : 0 });
+// ersätter ljudet i en rad med nytt ljud; namn, typ, taggar och samlingar är kvar
+async function swap(m, blob, b, ch) { const { type, key, bpm, kind, guess, ...a } = DSP.analyse(b, ""); if (!H) await putFile(m.id, blob); Object.assign(m, a, ch, { v: (m.v || 0) + 1 }); await put(m, H ? blob : undefined); cache.delete(m.id); const o = ready.get(m.id); if (o) { URL.revokeObjectURL(o.url); ready.delete(m.id); } if (S.sel === m) { S.sel = null; select(m); } draw(); }
+async function overwrite(m) {
+  S.cmp = false; const b = await out(), x = S.e; if (!b || S.sel !== m) return; stop();
+  try { const old = await file(m.id), had = m.o, was = { key: m.key, bpm: m.bpm, o: had }; if (!had) { await putFile(m.id + ":o", old); } await swap(m, DSP.wav(b), b, { ...after(m, x), o: had || { key: m.key, bpm: m.bpm } });
+    toast("Saved. The original is kept as a backup under Info.", async () => { if (!S.all.includes(m)) return; await swap(m, old, await DSP.decode(old, new OfflineAudioContext(1, 1, DSP.SR)), was); if (!had) await putFile(m.id + ":o", null); panel(); }, 8000); } catch { toast("Not saved: this browser is out of space"); }
+}
+async function restore(m) { const f = await file(m.id + ":o"); if (!f) return toast("There is no backup for this sound"); stop(); await swap(m, f, await DSP.decode(f, new OfflineAudioContext(1, 1, DSP.SR)), { key: m.o.key, bpm: m.o.bpm, o: undefined }); await putFile(m.id + ":o", null); panel(); toast("The original is back"); }
+async function remove(ms) { stop(); const fs = await Promise.all(ms.map(async (m) => [m, await file(m.id), m.o && await file(m.id + ":o")])), ids = new Set(ms.map((m) => m.id)); S.all = S.all.filter((m) => !ids.has(m.id)); if (ids.has(S.sel?.id)) S.sel = null; if (ids.has(S.sim?.id)) S.sim = null; await wipe([...ids]); draw(); panel(); toast(ms.length === 1 ? "Deleted " + ms[0].name : ms.length + " sounds removed", async () => { for (const [m, f, o] of fs) { S.all.push(m); await put(m, f); if (o) await putFile(m.id + ":o", o); } draw(); }); }
+
+// vågen: dra trim, fades eller snitt; klicka för att spela därifrån; rulla eller nyp för att zooma
+let grab = null; const fing = new Map(), WV = $("#wv"), fx = (e) => { const r = WV.getBoundingClientRect(); return (e.clientX - r.left) / r.width; }, wx = (e) => Math.min(1, Math.max(0, S.v.a + fx(e) * span())), px = (u) => Math.abs(u) / span() * WV.clientWidth;
+const playAt = async (x) => { clearTimeout(et); if (isEd()) { const e = S.e, b = await out(); if (!b) return; let f = (x - e.a) / (e.b - e.a); if (f < 0 || f >= 1) f = 0; else if (e.rev) f = 1 - f; start(b, S.sel.id, S.loop && S.sel.kind === "loop", f * (rend?.body || b.duration)); } else if (S.tab === "chop") { const i = Math.max(0, S.cuts.filter((c) => c <= x).length - 1), [a, z] = part(i); start(S.buf, S.sel.id, false, a * S.buf.duration, (z - a) * S.buf.duration); } else start(S.buf, S.sel.id, S.loop && S.sel.kind === "loop", Math.min(.999, x) * S.buf.duration); };
+function under(e) {
+  const x = wx(e), r = WV.getBoundingClientRect(), y = e.clientY - r.top, tol = e.pointerType === "touch" ? 24 : 12; if (!S.tab || S.tab === "info") return null;
+  if (span() < .9999 && y > r.height - 14) return "bar";
+  if (isEd()) { const [l, q] = fades(), E = S.e, m = 7 / WV.clientWidth * span(), c = [["a", E.a], ["b", E.b]], f = [["l", Math.max(E.a + l, E.a + m)], ["r", Math.min(E.b - q, E.b - m)]]; let best = null, d = tol; for (const [n, u] of y < TOP + 18 ? f : c) if (px(u - x) < d) { d = px(u - x); best = n; } return best; }
+  let b = null, d = tol; S.cuts.forEach((c, i) => { if (i && px(c - x) < d) { d = px(c - x); b = i; } }); return b;
+}
+WV.onpointerdown = (e) => {
+  if (!S.buf) return; ctx(); fing.set(e.pointerId, fx(e)); WV.setPointerCapture(e.pointerId); if (fing.size === 2) { grab = "pinch"; return; }
+  grab = under(e); if (isEd() && /^[ablr]$/.test(grab)) keep(); if (grab === null) { grab = { x: fx(e), a: S.v.a, moved: false }; }
+};
+WV.onpointermove = (e) => {
+  if (!fing.has(e.pointerId)) { const u = S.buf && under(e); WV.style.cursor = u === "bar" ? "grab" : u !== null && u !== undefined ? "ew-resize" : "default"; return; }
+  const old = fing.get(e.pointerId), nw = fx(e), x = wx(e), E = S.e; if (grab === "pinch") { const o = [...fing.entries()].find(([i]) => i !== e.pointerId); if (o) { const d0 = Math.abs(old - o[1]), d1 = Math.abs(nw - o[1]); pan(-(nw - old) / 2 * span()); if (d0 > .01 && d1 > .01) zoom(d0 / d1, (nw + o[1]) / 2); } fing.set(e.pointerId, nw); return; }
+  fing.set(e.pointerId, nw);
+  if (grab === "bar") return pan(nw - old); if (grab === null) return;
+  if (typeof grab === "object") { if (Math.abs(nw - grab.x) * WV.clientWidth > 6) grab.moved = true; if (grab.moved && S.tab) pan(-(nw - old) * span()); return; }
+  if (grab === "a") E.a = Math.min(x, E.b - .0005); else if (grab === "b") E.b = Math.max(x, E.a + .0005);
+  else if (grab === "l" || grab === "r") { const s = Math.max(0, grab === "l" ? x - E.a : E.b - x), k = (grab === "l") !== E.rev ? "fi" : "fo"; E[k] = Math.round(Math.min(s, E.b - E.a) * S.buf.duration * factor() * 1000) / 1000; }
+  else if (typeof grab === "number") { S.cuts[grab] = Math.min((S.cuts[grab + 1] ?? 1) - .001, Math.max(S.cuts[grab - 1] + .001, x)); return wave(); }
+  edited();
+};
+WV.onpointerup = (e) => { const g = grab; fing.delete(e.pointerId); if (g === "pinch") { if (!fing.size) grab = null; return; } grab = null; if (g === "a" || g === "b") { S.e[g] = DSP.zero(S.buf, S.e[g]); edited(); } else if (typeof g === "number") { S.cuts[g] = DSP.zero(S.buf, S.cuts[g]); wave(); } else if (g && typeof g === "object" && !g.moved && S.buf) playAt(wx(e)); };
+WV.onpointercancel = (e) => { fing.delete(e.pointerId); if (!fing.size) grab = null; };
+WV.addEventListener("wheel", (e) => { if (!S.buf || !S.tab || S.tab === "info") return; e.preventDefault(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(e.deltaX / WV.clientWidth * span()); else zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? .012 : .005)), fx(e)); }, { passive: false });
+WV.ondblclick = (e) => { if (S.tab !== "chop") return; const x = wx(e), i = S.cuts.findIndex((c, k) => k && px(c - x) < 14); if (i > 0) S.cuts.splice(i, 1); else if (S.cuts.length < 32) S.cuts = [...S.cuts, DSP.zero(S.buf, x)].sort((a, b) => a - b); S.cm = ""; panel(); wave(); };
+$("#zz").onclick = (e) => { const z = e.target.closest("button")?.dataset.z; if (z === "fit") { S.v = { a: 0, b: 1 }; wave(); } else if (z) zoom(z === "in" ? .5 : 2, .5); };
+
+// ---- lägga till
+const AUD = /\.(wav|wave|aiff?|aifc|mp3|m4a|flac|ogg|caf)$/i; let busy = false;
+async function add(files, demo, to = S.nav[0] === "c" ? S.nav : "") {
+  if (busy) return toast("Still reading the last files");
+  for (const z of files.filter((f) => /\.zip$/i.test(f.blob.name || ""))) { files = files.filter((f) => f !== z); try { const l = (await ZIP.open(z.blob)).filter((x) => !/(^|\/)(__MACOSX\/|\._)/.test(x.name)), j = l.find((x) => /(^|\/)library\.json$/.test(x.name)); if (j) { await merge(l, j); if (!files.length) return; } else { toast("Opening " + z.name, null, 60000); for (const x of l.filter((x) => AUD.test(x.name))) { const nm = x.name.split("/").pop(); files.push({ name: nm, blob: new File([await x.get()], nm), tag: x.name.split("/").slice(-2, -1)[0] || "" }); } } } catch (e) { return toast(/big/.test(e.message) ? "That zip is over 4 GB. Unpack it and add the folder." : "Could not open " + z.name); } }
+   busy = true; let ok = 0, bad = 0, dup = 0; const fs = files.filter((f) => demo || AUD.test(f.blob.name));
+  if (!fs.length) { busy = false; return toast("No audio files in what you dropped"); }
+  try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch {}
+  for (const f of fs) {
+    const name = f.name.replace(/\.[^.]+$/, ""); toast(`Listening to ${ok + bad + dup + 1} of ${fs.length}`, null, 60000);
+    if (S.all.some((m) => m.name === name && m.size === f.blob.size)) { dup++; continue; }
+    try { const b = await DSP.decode(f.blob, new OfflineAudioContext(1, 1, DSP.SR)); if (b.length < 64) throw 0; const m = { ...DSP.analyse(b, name), id: uid(), name, size: f.blob.size, t: Date.now() + ok / 1000, fav: false, tags: f.tag ? [f.tag] : [], cols: to[0] === "c" ? [to.slice(2)] : [], demo: !!demo }; if (to === "fav") m.fav = true; if (to[0] === "t") { m.type = to.slice(2); m.guess.type = false; } await put(m, f.blob); S.all.push(m); ok++; if (ok % 12 === 0) draw(); } catch { bad++; }
+    await new Promise((r) => setTimeout(r));
+  }
+  busy = false; draw(); toast([ok + (ok === 1 ? " sound added" : " sounds added"), dup && dup + " already here", bad && bad + " could not be read"].filter(Boolean).join(", ") + (ok && !db && !H ? ". This window can't keep them: save the library file before you close it." : ""), null, ok && !db && !H ? 12000 : 5000);
+}
+const wrap = (l) => [...l].map((f) => ({ name: f.name, blob: f, tag: (f.webkitRelativePath || "").split("/").slice(-2, -1)[0] || "" }));
+for (const i of ["#fi", "#fd"]) $(i).onchange = (e) => { const l = wrap(e.target.files); e.target.value = ""; add(l); };
+$("#ad").onclick = $("#ea").onclick = () => $("#fi").click(); $("#af").onclick = $("#ef").onclick = () => $("#fd").click(); $("#ed").onclick = async () => { ctx(); toast("Making demo sounds", null, 60000); await new Promise((r) => setTimeout(r, 30)); await add(DSP.demos().map(([name, blob]) => ({ name, blob })), true); if (!S.sel && S.all[0]) select(S.all.find((m) => m.kind === "loop") || S.all[0]); };
+// Släppta filer läses direkt. Bara mappar går via webbläsarens mappläsare, som är avstängd i låsta rutor; då sägs det i klartext.
+async function walk(en, tag, o) { if (en.isFile) { const f = await new Promise((r) => en.file(r, () => r(null))); if (f) o.push({ name: f.name, blob: f, tag }); else o.shut = true; } else { const rd = en.createReader(); for (;;) { const l = await new Promise((r) => rd.readEntries(r, () => { o.shut = true; r([]); })); if (!l.length) break; for (const x of l) await walk(x, en.name, o); } } }
+let dd = 0, own = false; const ext = (e) => !own && [...(e.dataTransfer?.types || [])].includes("Files"), lit = (b) => { $$(".n.dr").forEach((x) => x !== b && x.classList.remove("dr")); b?.classList.add("dr"); };
+const dt = (e) => { const b = e.target.closest?.("[data-n]"); return b && /^(c:|t:|fav)/.test(b.dataset.n) ? b : null; }, over = (on) => { $("#dz").hidden = !on; $("#nv").classList.toggle("tg", on || own); if (!on) lit(null); };
+addEventListener("dragenter", (e) => { if (ext(e)) { dd++; over(true); } }); addEventListener("dragleave", (e) => { if (ext(e) && --dd <= 0) { dd = 0; over(false); } });
+addEventListener("dragover", (e) => { if (!ext(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const b = dt(e); lit(b); $("#dz").textContent = b ? "Drop in " + b.querySelector("span").textContent : "Drop to add"; });
+addEventListener("drop", async (e) => {
+  if (!ext(e)) return; e.preventDefault(); const to = dt(e)?.dataset.n, o = [], dirs = []; dd = 0; over(false);
+  for (const i of e.dataTransfer.items) { if (i.kind !== "file") continue; const en = i.webkitGetAsEntry?.(); if (en?.isDirectory) dirs.push(en); else { const f = i.getAsFile(); if (f) o.push(...wrap([f])); } }
+  for (const d of dirs) await walk(d, "", o);
+  if (!o.length && o.shut) return toast("Folders can't be dropped in this window. Use the folder button at the top, or drop the files.", null, 9000); add(o, false, to);
+});
+
+// ---- biblioteksfilen: allt i en fil, för flytt mellan maskiner och som säkerhetskopia
+const clean = (t) => t.replace(/[/\\:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "") || "sound", extOf = (f) => ((f.name || "").match(/\.[a-z0-9]+$/i)?.[0] || ".wav").toLowerCase();
+async function pack(l, title) {
+  const used = new Set(), sounds = [], uniq = (dir, n, x) => { let t = dir + n + x, i = 2; while (used.has(t.toLowerCase())) t = `${dir}${n} ${i++}${x}`; used.add(t.toLowerCase()); return t; };
+  async function* files() { for (const m of l) { const f = await file(m.id); if (!f) continue; const { like, ...a } = m, name = uniq(m.type + "/", clean(m.name), extOf(f)); let orig; if (m.o) { const o = await file(m.id + ":o"); if (o) { orig = uniq(".originals/", clean(m.name), extOf(o)); yield { name: orig, blob: o }; } } sounds.push({ ...a, file: name, orig }); yield { name, blob: f }; }
+    const cs = new Set(sounds.flatMap((m) => m.cols)); yield { name: "library.json", blob: new Blob([JSON.stringify({ app: "BLONDA SOUNDS", format: 1, saved: new Date().toISOString(), cols: S.cols.filter((c) => l.length === S.all.length || cs.has(c.id)), sounds })]) }; }
+  const z = await ZIP.make(files(), (n) => { if (n % 10 === 0) toast(`Packing ${n}`, null, 60000); }); return { data: z, filename: `${clean(title)} ${new Date().toLocaleDateString("sv")}.zip`, n: sounds.length };
+}
+const mb = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : n > 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+async function saveFile(filename, data) { if (H) { try { return !!(await nat("save", { t: await send(data), name: filename })); } catch (e) { toast("Could not save the file"); return false; } } if (window.claude) { const dl = await claude.use("downloads"); if (!dl) { toast("Files can't be saved from this window. Open the page in your browser."); return false; } try { await dl.save({ filename, data }); return true; } catch (e) { toast(e?.code === "declined" ? "Nothing was saved" : e?.code === "too_large" ? "Too big to save here. Save one collection at a time." : "Could not save the file here"); return false; } } const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; a.click(); return true; }
+async function saveLib(l, title) { if (!l.length) return toast("There are no sounds to save yet"); if (busy) return toast("Still reading the last files"); busy = true; try { toast("Packing", null, 60000); const z = await pack(l, title); if (await saveFile(z.filename, z.data)) toast(`${z.n} sounds in one file, ${mb(z.data.size)}. Add it in BLONDA SOUNDS on the other machine.`, null, 10000); } catch (e) { toast(e.big ? "Over 4 GB in one file. Pick a collection or a type on the left and save that part." : "Could not pack the library", null, 9000); } busy = false; }
+// Läser in en biblioteksfil: nya ljud läggs till, samma ljud byts bara om filens version är nyare. Inget tas bort.
+async function merge(l, j) {
+  busy = true; let ok = 0, up = 0, same = 0, bad = 0; try {
+    const root = j.name.slice(0, -12), d = JSON.parse(await (await j.get()).text()), at = new Map(l.map((x) => [x.name.normalize("NFC"), x])), map = {}; if (!Array.isArray(d.sounds)) throw Error("format");
+    for (const c of d.cols || []) { const h = S.cols.find((x) => x.id === c.id) || S.cols.find((x) => x.name.toLowerCase() === String(c.name).toLowerCase()); if (h) map[c.id] = h.id; else { const n = { id: String(c.id), name: String(c.name) }; S.cols.push(n); map[c.id] = n.id; } } await saveCols();
+    for (const x of d.sounds) {
+      toast(`Reading ${ok + up + same + bad + 1} of ${d.sounds.length}`, null, 60000);
+      try {
+        const { file: f, orig, ...m } = x, h = S.all.find((y) => y.id === m.id); if (!/^[a-z0-9]+$/i.test(m.id) || !DSP.TYPES.includes(m.type) || !Array.isArray(m.vec)) throw 0; if (h ? (h.u || 0) >= (m.u || 0) : S.all.some((y) => y.name === m.name && y.size && y.size === m.size)) { same++; continue; }
+        const get = async (n) => { const e = at.get((root + n).normalize("NFC")); return e && new File([await e.get()], n.split("/").pop()); }, b = await get(f); if (!b) throw 0; const o = orig && await get(orig); if (!o) delete m.o; m.name = String(m.name); m.tags = (m.tags || []).map(String); m.cols = (m.cols || []).map((c) => map[c]).filter(Boolean); m.kind = m.kind === "loop" ? "loop" : "shot"; m.key = DSP.NOTES.includes(String(m.key).replace(/m$/, "")) ? m.key : ""; m.bpm = +m.bpm || 0; m.dur = +m.dur || 0; m.guess ||= {}; for (const k of ["hi", "lo"]) m[k] = (m[k] || []).map(Number);
+        if (h) { S.all.splice(S.all.indexOf(h), 1); cache.delete(m.id); const r = ready.get(m.id); if (r) { URL.revokeObjectURL(r.url); ready.delete(m.id); } if (S.sel === h) S.sel = null; if (S.sim === h) S.sim = null; up++; } else ok++;
+        await put(m, b, true); S.all.push(m); await putFile(m.id + ":o", o || null);
+      } catch { bad++; }
+    }
+    draw(); panel(); toast([ok + " sounds added", up && up + " updated", same && same + " already here", bad && bad + " could not be read"].filter(Boolean).join(", "), null, 8000);
+  } catch { toast("That library file could not be read"); } busy = false;
+}
+async function libInfo() {
+  if (H) { APP = await nat("info"); $("#li").textContent = `${S.all.length} ${S.all.length === 1 ? "sound" : "sounds"} in ${APP.folder}.` + (APP.icloud ? " Synced by iCloud." : ""); $("#lf").hidden = $("#lr").hidden = false; $("#lt").textContent = APP.icloud ? "Your library is in iCloud Drive. Choose the same folder on your other machines and they stay in sync by themselves." : "To sync your machines, choose a folder in iCloud Drive here, and the same folder on the others. Your sounds are copied there. The old folder is left as it is."; }
+  const n = S.all.length, nav = $(".n.on span")?.textContent; let use = 0; try { use = (await navigator.storage.estimate()).usage || 0; } catch {}
+  if (!H) $("#li").textContent = db ? `${n} ${n === 1 ? "sound" : "sounds"} saved in this browser${use > 1e5 && n ? ", " + mb(use) : ""}.` : "This window can't keep sounds after you close it. Open the page in your browser, or save the library file."; const v = S.nav !== "all" && cur.length && !S.sim; $("#l2").hidden = !v; if (v) $("#l2").textContent = `Save only ${nav}`;
+}
+$("#sy").onclick = () => { libInfo(); $("#dg").showModal(); };
+$("#lr").onclick = () => nat("reveal"); $("#lf").onclick = async () => { try { stop(); const r = await nat("folder"); if (!r.ok) return; S.sel = S.sim = null; await reload(true); libInfo(); $("#dg").close(); toast(r.moved ? `${r.moved} sounds copied to the new folder` : "The library in that folder is open", null, 8000); } catch (e) { toast("Could not use that folder: " + (e.message || e), null, 9000); } };
+$("#l1").onclick = () => { $("#dg").close(); saveLib(S.all, "BLONDA SOUNDS"); }; $("#l2").onclick = () => { $("#dg").close(); saveLib(S.all.filter((m) => S.nav === "fav" ? m.fav : S.nav[0] === "t" ? m.type === S.nav.slice(2) : m.cols.includes(S.nav.slice(2))), "BLONDA SOUNDS " + $(".n.on span").textContent); }; $("#l3").onclick = () => { $("#dg").close(); $("#fi").click(); };
+
+// ---- dra ut: en rad ger originalfilen, namnet i spelaren ger ljudet som det låter just nu (med redigeringen)
+const ready = new Map(), offer = (m, blob, name) => { const old = ready.get(m.id); if (old) URL.revokeObjectURL(old.url); ready.set(m.id, { blob, url: URL.createObjectURL(blob), name: name.replace(/[/\\:*?"<>|]/g, " ").trim(), type: blob.type || "audio/wav" }); if (ready.size > 40) { const [k, v] = ready.entries().next().value; URL.revokeObjectURL(v.url); ready.delete(k); } };
+const prep = async (m) => { if (H || !m || ready.has(m.id)) return; const f = await file(m.id); if (f && !ready.has(m.id)) offer(m, f, m.name + ((f.name || "").match(/\.[a-z0-9]+$/i)?.[0] || ".wav")); };
+window.soundsDragEnd = () => { own = false; over(false); }; window.soundsDragBegan = () => { own = true; stop(); $("#nv").classList.add("tg"); };
+function lift(e, m, r) { S.drag = m.id; if (H) { e.preventDefault(); own = true; $("#nv").classList.add("tg"); const c = r?.blob ? send(r.blob).then((t) => nat("drag", { t, name: r.name })) : nat("drag", { id: m.id, name: m.name }); c.catch(() => { soundsDragEnd(); toast("Could not drag this sound"); }); return; } own = true; e.dataTransfer.setData("text/blonda", m.id); if (r) e.dataTransfer.setData("DownloadURL", `${r.type}:${r.name}:${r.url}`); e.dataTransfer.effectAllowed = "copy"; const t = $("#gh"); t.textContent = m.name; e.dataTransfer.setDragImage(t, 14, 18); $("#nv").classList.add("tg"); }
+addEventListener("dragend", () => { own = false; over(false); });
+$("#ls").addEventListener("pointerover", (e) => { const r = e.target.closest(".r"); if (r) prep(S.all.find((m) => m.id === r.dataset.id)); });
+$("#dn").addEventListener("dragstart", (e) => { const m = S.sel; if (!m || !S.buf) return e.preventDefault(); const ed = isEd() && dirty(); if (ed) { S.cmp = false; out(); } if (ed && (!rend || rend.key !== okey())) { e.preventDefault(); return toast("Still working on the sound, try again in a moment"); } offer(m, DSP.wav(ed ? rend.b : S.buf), m.name + (ed ? " edit" : "") + ".wav"); lift(e, m, ready.get(m.id)); ready.delete(m.id); });
+
+// ---- lista och sidofält
+$("#ls").onclick = (e) => { const a = e.target.closest("[data-a]")?.dataset.a, r = e.target.closest(".r"); if (a === "more") { S.show += 300; return draw(); } if (a === "clr") { $("#q").value = $("#b0").value = $("#b1").value = $("#fk").value = ""; S.kind = ""; S.nav = "all"; return draw(); } const m = r && S.all.find((x) => x.id === r.dataset.id); if (!m) return; if (a === "fav") { m.fav = !m.fav; put(m); return draw(); } if (a === "sim") return similar(m); const same = S.sel === m; select(m); same || a === "play" ? toggle(m) : play(m); };
+function similar(m) { S.sim = m; S.nav = "all"; select(m); draw(); $("#ls").scrollTop = 0; }
+$("#sim .k").onclick = () => { S.sim = null; draw(); };
+$("#ls").addEventListener("dragstart", (e) => { const m = S.all.find((x) => x.id === e.target.closest(".r").dataset.id); lift(e, m, H ? null : ready.get(m.id)); });
+// iPad och iPhone: långtryck lyfter ljudet under fingret; appen behöver veta vilket innan lyftet börjar
+addEventListener("pointerdown", (e) => { if (!APP || APP.platform === "mac") return; const r = e.target.closest?.(".r"), m = r && S.all.find((x) => x.id === r.dataset.id), d = e.target.closest?.("#dn"); if (m) { S.drag = m.id; nat("drag", { id: m.id, name: m.name }); } else if (d && S.sel && S.buf) { S.drag = S.sel.id; const ed = isEd() && dirty() && rend && rend.key === okey(); if (ed) send(DSP.wav(rend.b)).then((t) => nat("drag", { t, name: clean(S.sel.name) + " edit.wav" })); else nat("drag", { id: S.sel.id, name: S.sel.name }); } else nat("drag", { id: "" }).catch(() => {}); }, true);
+addEventListener("drop", (e) => { if (own) e.preventDefault(); });
+const nv = $("#nv");
+nv.addEventListener("dragover", (e) => { if (!own) return; const b = dt(e); lit(b); if (b) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }); nv.addEventListener("dragleave", (e) => { if (own && !nv.contains(e.relatedTarget)) lit(null); });
+nv.addEventListener("drop", (e) => { const b = dt(e), m = S.all.find((x) => x.id === (S.drag || e.dataTransfer.getData("text/blonda"))); if (!own || !b || !m) return; e.preventDefault(); const n = b.dataset.n, v = n.slice(2); if (n === "fav") m.fav = true; else if (n[0] === "t") { m.type = v; m.guess.type = false; } else if (!m.cols.includes(v)) m.cols.push(v); put(m); draw(); panel(); toast(`${m.name} is now in ${b.querySelector("span").textContent}`); });
+nv.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.x) return remove(S.all.filter((m) => m.demo)); S.nav = b.dataset.n; S.sim = null; S.show = 150; draw(); };
+nv.addEventListener("keydown", (e) => { if (e.target.id === "nc" && e.key === "Enter") { const v = e.target.value.trim(); if (!v) return; S.cols.push({ id: uid(), name: v }); e.target.value = ""; saveCols(); draw(); panel(); } });
+$("#fl").onclick = (e) => { const d = e.target.closest("button")?.dataset; if (!d) return; if (d.kind !== undefined) S.kind = d.kind; if (d.view) S.view = d.view; draw(); };
+$("#fk").innerHTML = keys("Any key"); for (const i of ["#q", "#fk", "#b0", "#b1", "#so"]) $(i).addEventListener("input", () => { S.show = 150; draw(); });
+$("#pb").onclick = () => S.sel && toggle(S.sel); $("#lp").onclick = () => { S.loop = !S.loop; if (now) { now.s.loop = now.loop = S.loop && !now.part && S.sel?.kind === "loop"; } dock(); };
+$$("[data-tab]").forEach((b) => b.onclick = () => { const was = isEd(); S.tab = S.tab === b.dataset.tab ? "" : b.dataset.tab; if (!(was && isEd())) stop(); if (S.tab !== "fx") S.cmp = false; if (isEd() && S.buf) out(); if (S.tab === "chop" && !S.cuts.length) cut("hits"); dock(); panel(); requestAnimationFrame(wave); });
+$("#th").onclick = () => { const r = document.documentElement, d = getComputedStyle(r).colorScheme === "dark" || (!r.dataset.theme && matchMedia("(prefers-color-scheme:dark)").matches); r.dataset.theme = d ? "light" : "dark"; };
+$("#ex").onclick = async () => { const m = S.sel; if (!S.buf) return; S.cmp = false; const o = isEd() ? await out() : S.buf; if (!o) return; const data = DSP.wav(o), filename = clean(m.name) + ".wav"; if (!window.claude) return saveFile(filename, data);
+  // Claude släpper inte igenom .wav, så där ligger filen i en zip
+  if (await saveFile(clean(m.name) + ".zip", await ZIP.make([{ name: filename, blob: data }]))) toast("Saved as a zip with the WAV inside. Dragging the name out gives the WAV directly.", null, 8000); };
+addEventListener("keydown", (e) => { if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== "range") { if (e.key === "Escape") e.target.blur(); return; } if (e.metaKey || e.ctrlKey || $("#dg").open) return; const i = cur.indexOf(S.sel), go = (m) => { if (!m) return; select(m); play(m); $(`.r[data-id="${m.id}"]`)?.scrollIntoView({ block: "nearest" }); }; if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); S.sel && toggle(S.sel); } else if (e.target.type === "range") return; else if (e.key === "ArrowDown") { e.preventDefault(); go(cur[i + 1]); } else if (e.key === "ArrowUp") { e.preventDefault(); go(cur[Math.max(0, i - 1)]); } else if (e.key === "/") { e.preventDefault(); $("#q").focus(); } else if (e.key === "f" && S.sel) { S.sel.fav = !S.sel.fav; put(S.sel); draw(); } else if (e.key === "s" && S.sel) similar(S.sel); });
+let tt = 0; function toast(t, undo, ms = 5000) { const x = $("#ts"), b = x.querySelector("button"); x.hidden = false; x.querySelector("span").textContent = t; b.hidden = !undo; b.onclick = () => { x.hidden = true; undo(); }; clearTimeout(tt); tt = setTimeout(() => { x.hidden = true; }, ms); }
+const redraw = () => { graph(); logo(); empty(); wave(); if (S.view === "map") map(); };
+const rz = new ResizeObserver(redraw); rz.observe($("#mid")); rz.observe($("#wv")); new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme:dark)").addEventListener("change", redraw); document.fonts?.ready.then(redraw);
+window.claude?.hot?.snapshot(() => ({ nav: S.nav, view: S.view, kind: S.kind, q: $("#q").value, sel: S.sel?.id, tab: S.tab, e: S.e, cuts: S.cuts }));
+const boot = async (d = {}) => { draw(); logo(); await open; if (H) { document.documentElement.classList.add("app"); APP = await nat("info"); $("#ver").textContent = "V" + APP.version; await reload(true); } if (db) try { const l = await tx(["meta"], "readonly", (t) => t.objectStore("meta").getAll()); S.cols = l.find((m) => m.id === "_cols")?.cols || []; S.all = [...l.filter((m) => m.id !== "_cols"), ...S.all]; } catch {} S.nav = d.nav || "all"; S.view = d.view || "list"; S.kind = d.kind || ""; $("#q").value = d.q || ""; S.tab = d.tab || ""; draw(); const m = S.all.find((x) => x.id === d.sel); if (m) { await select(m); if (d.e) S.e = { ...NEW(), ...d.e }; if (d.cuts?.length) S.cuts = d.cuts; panel(); wave(); } upgrade(); };
+// läser om biblioteket från disken: vid start, vid byte av mapp och när en annan maskin har ändrat något
+async function reload(all) {
+  const r = await nat("index"), l = JSON.parse(r.sounds), at = new Map(S.all.map((m) => [m.id, m])); S.cols = JSON.parse(r.cols); let again = null;
+  S.all = l.filter((m) => Array.isArray(m.vec) && m.name).map((m) => { const h = all ? null : at.get(m.id); if (!h) return m; if ((h.v || 0) !== (m.v || 0)) { cache.delete(m.id); if (S.sel === h) again = h; } for (const k of Object.keys(h)) if (!(k in m)) delete h[k]; return Object.assign(h, m); });
+  if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel();
+}
+window.soundsChanged = () => { if (!busy) reload(); };
+if (H) window.__sounds = { S, add, select, out, overwrite, restore, remove, put, file, reload, pack, nat, DSP, FX, ZIP, saveCols, draw };
+
+// ljud som lades in i V0.1 får den täta vågformen i efterhand
+const upgrade = async () => { const l = S.all.filter((m) => !m.hi); for (const m of l) { try { Object.assign(m, DSP.outline(await buffer(m))); delete m.pk; await put(m); } catch {} } if (l.length) draw(); };
+if (H) nat("info").then((i) => { if (i.selftest) document.head.append(Object.assign(document.createElement("script"), { src: "selftest.js" })); });
+window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}
