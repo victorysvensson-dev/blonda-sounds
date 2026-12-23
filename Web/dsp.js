@@ -114,13 +114,69 @@ const DSP = (() => {
     const n = Math.round(dur * bpm / 60 / 4) * 4, exact = n ? n * 60 / dur : 0;   // en loop är nästan alltid hela takter
     return Math.abs(exact - bpm) < bpm * .035 ? Math.round(exact * 10) / 10 : Math.round(bpm);
   }
+  // ---- toner. Not: grundtonen i ett ljud (YIN, många korta fönster som får rösta). Tonart och ackord: tonklassernas styrka.
   const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
-  function keyOf(ch) {
-    const cor = (p, r) => { let mx = 0, my = 0, a = 0, b = 0, c = 0; for (let i = 0; i < 12; i++) { mx += ch[i] / 12; my += p[i] / 12; } for (let i = 0; i < 12; i++) { const x = ch[(i + r) % 12] - mx, y = p[i] - my; a += x * y; b += x * x; c += y * y; } return a / Math.sqrt(b * c || 1); };
-    let best = -1, k = "";
-    for (let r = 0; r < 12; r++) for (const [p, s] of [[MAJ, ""], [MIN, "m"]]) { const c = cor(p, r); if (c > best) { best = c; k = NOTES[r] + s; } }
-    return best > .6 ? k : "";
+  function noteOf(m) {
+    const D = 4, R = SR / D, n = Math.min(Math.floor(m.length / D), 8 * R), x = new Float32Array(n);   // 12 kHz räcker för grundtonen
+    { const a = 1 - Math.exp(-2 * Math.PI * 2500 / SR); let y = 0, z = 0; for (let i = 0; i < n * D; i++) { y += (m[i] - y) * a; z += (y - z) * a; if (i % D === 0) x[i / D] = z; } }
+    const L = Math.ceil(R / 25), W = Math.min(2 * L, n - L - 1); if (W < R * .03) return null;
+    const fr = [], hop = Math.max(120, Math.floor((n - W - L) / 60)); let mx = 0;
+    for (let p = 0; p + W + L < n; p += hop) { let e = 0; for (let i = 0; i < W; i += 2) e += x[p + i] * x[p + i]; e /= W / 2; fr.push([p, e]); if (e > mx) mx = e; }
+    if (mx < 1e-9) return null; const d = new Float32Array(L + 1), v = [];
+    for (const [p, e] of fr) {
+      if (e < mx * .003 || (p < R * .03 && fr.length > 6)) continue; let run = 0, best = 0, cl = 0; d[0] = 1;
+      for (let t = 1; t <= L; t++) { let q = 0; for (let i = 0; i < W; i += 2) { const u = x[p + i] - x[p + i + t]; q += u * u; } run += q; d[t] = run ? q * t / run : 1; }
+      const t0 = Math.floor(R / 1800); let lo = 1; for (let t = t0; t < L; t++) if (d[t] < lo) lo = d[t];
+      for (let t = t0; t < L; t++) if (d[t] < Math.max(.08, lo + .06) && d[t] <= d[t + 1] && d[t] <= d[t - 1]) { best = t; cl = 1 - d[t]; break; }
+      if (!best || cl < .75) { v.push([null, Math.sqrt(e)]); continue; }
+      const a = d[best - 1], c = d[best + 1], o = (a - c) / (2 * (a - 2 * d[best] + c) || 1); v.push([69 + 12 * Math.log2(R / (best + Math.max(-.5, Math.min(.5, o))) / 440), Math.sqrt(e) * cl]);
+    }
+    const tot = v.reduce((q, w) => q + w[1], 0), ok = v.filter((w) => w[0] !== null); if (!ok.length) return null;
+    let top = null, bw = 0; for (const [c] of ok) { let w = 0; for (const [q, g] of ok) if (Math.abs(q - c) < .5) w += g; if (w > bw) { bw = w; top = c; } }
+    const near = ok.filter((w) => Math.abs(w[0] - top) < .5), midi = near.reduce((q, w) => q + w[0] * w[1], 0) / near.reduce((q, w) => q + w[1], 0), k = Math.round(midi);
+    return { midi: k, name: NOTES[((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1), cents: Math.round((midi - k) * 100), hz: Math.round(440 * Math.pow(2, (midi - 69) / 12) * 10) / 10, sure: Math.round(100 * bw / tot) };
   }
+  // tonklassernas styrka i ett stycke: långa fönster (3 Hz upplösning), bara riktiga toppar, svagare vikt för övertoner
+  function chroma(m, a, z) {
+    const N = 16384, ch = new Array(12).fill(0), bass = new Array(12).fill(0), re = new Float64Array(N), im = new Float64Array(N), use = z - a, k = Math.max(1, Math.min(12, Math.ceil(use / N * 1.5))), hz = SR / N;
+    for (let f = 0; f < k; f++) {
+      const p = a + (k > 1 ? Math.floor(f * Math.max(0, use - N) / (k - 1)) : 0); for (let i = 0; i < N; i++) { const q = p + i; re[i] = (q < z ? m[q] || 0 : 0) * (.5 - .5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; }
+      fft(re, im); const g = new Float64Array(1000); for (let i = 1; i < 1000; i++) g[i] = Math.hypot(re[i], im[i]); let mx = 0; for (const v of g) if (v > mx) mx = v; if (mx < 1e-4) continue;
+      const pk = []; for (let i = 10; i < 999; i++) if (g[i] > g[i - 1] && g[i] >= g[i + 1] && g[i] > mx * .02) { const A = Math.log(g[i - 1] + 1e-9), B = Math.log(g[i]), C = Math.log(g[i + 1] + 1e-9); pk.push([(i + .5 * (A - C) / (A - 2 * B + C || 1)) * hz, g[i]]); }
+      for (const [fq, gg] of pk) { let w = Math.sqrt(gg); for (const h of [2, 3, 4, 5, 6]) { const u = pk.find(([q, r]) => Math.abs(q * h / fq - 1) < .012 && r > gg * .6); if (u) { w *= h === 3 || h >= 5 ? .25 : .6; break; } } const t = 69 + 12 * Math.log2(fq / 440), c = ((Math.round(t) % 12) + 12) % 12, off = Math.abs(t - Math.round(t)); w *= 1 - off; ch[c] += w; if (fq < 200) bass[c] += w; }
+    }
+    return { ch, bass };
+  }
+  // first: basens tonklass i första takten. Dur och dess parallella moll har samma toner; oftast är det första ackordet som är hemma.
+  function keyOf({ ch, bass }, first = -1) {
+    const cor = (p, r) => { let mx = 0, my = 0, a = 0, b = 0, c = 0; for (let i = 0; i < 12; i++) { mx += ch[i] / 12; my += p[i] / 12; } for (let i = 0; i < 12; i++) { const x = ch[(i + r) % 12] - mx, y = p[i] - my; a += x * y; b += x * x; c += y * y; } return a / Math.sqrt(b * c || 1); }, bs = bass.reduce((a, b) => a + b, 0) || 1, l = [];
+    for (let r = 0; r < 12; r++) for (const [p, s] of [[MAJ, ""], [MIN, "m"]]) l.push([NOTES[r] + s, cor(p, r) + .12 * bass[r] / bs + (r === first ? .12 : 0)]);
+    l.sort((a, b) => b[1] - a[1]); if (l[0][1] < .5) return null; const e = l.slice(0, 5).map((x) => Math.exp((x[1] - l[0][1]) * 14)), t = e.reduce((a, b) => a + b, 0);
+    return { key: l[0][0], sure: Math.round(100 / t), alt: l.slice(1, 3).map((x) => x[0]) };
+  }
+  const CH = [["", [0, 4, 7]], ["m", [0, 3, 7]], ["7", [0, 4, 7, 10]], ["m7", [0, 3, 7, 10]], ["maj7", [0, 4, 7, 11]], ["sus4", [0, 5, 7]], ["sus2", [0, 2, 7]], ["dim", [0, 3, 6]], ["5", [0, 7]]];
+  function chordOf({ ch, bass }) {
+    const s = Math.sqrt(ch.reduce((a, b) => a + b * b, 0)) || 1, bs = Math.max(...bass) || 1; let best = -1, nm = "";
+    for (let r = 0; r < 12; r++) for (const [t, iv] of CH) { let q = 0; for (const i of iv) q += ch[(r + i) % 12]; q = q / Math.sqrt(iv.length) / s + .06 * bass[r] / bs - (iv.length > 3 ? .025 : iv.length < 3 ? .01 : 0) - (/sus|dim/.test(t) ? .03 : 0); if (q > best) { best = q; nm = NOTES[r] + t; } }
+    return best > .72 ? nm : "";
+  }
+  // hör tonen hemma i ett enda ljud? I ett durackord hittar man lätt en "grundton" två oktaver under som inte finns: då saknas dess egna första deltoner
+  function real(m, hz) {
+    const N = 16384, re = new Float64Array(N), im = new Float64Array(N), a = Math.floor(Math.min(m.length * .05, 2400)); for (let i = 0; i < N; i++) re[i] = (m[a + i] || 0) * (.5 - .5 * Math.cos(2 * Math.PI * i / N)); fft(re, im);
+    let mx = 0, lo = 0; const w = Math.max(2, Math.ceil(hz * .06 / (SR / N))); for (let i = 5; i < 3000; i++) { const v = Math.hypot(re[i], im[i]); if (v > mx) mx = v; for (const h of [1, 2, 3]) if (Math.abs(i - hz * h / (SR / N)) <= w && v > lo) lo = v; } return lo > mx * .2;
+  }
+  // allt om tonerna i ett ljud: note för enskilda toner, chord för ackordslag, key och chords (ett per takt) för loopar och längre ljud
+  function tones(b, type, kind, bpm) {
+    const m = mono(b), o = { note: null, chord: "", chords: [], est: null }, drum = DRUM.has(type) && type !== "Kick" && type !== "Tom";
+    if (type === "Drums" || type === "Hat" || type === "Cymbal" || type === "FX") return o;
+    if (kind !== "loop") { const n = noteOf(m); if (n && n.sure >= (drum ? 70 : 45) && (DRUM.has(type) || type === "Bass" || real(m, n.hz))) o.note = n; if (DRUM.has(type)) return o; if (!o.note || o.note.sure < 70) { const c = chordOf(chroma(m, Math.floor(m.length * .02), Math.min(m.length, 3 * SR))); if (c) o.chord = c; } }
+    if (kind === "loop" || b.duration > 4) { const L = Math.min(m.length, 60 * SR); { const f = chroma(m, 0, Math.min(L, bpm ? Math.round(240 / bpm * SR) : 2 * SR)).bass, t = Math.max(...f); o.est = keyOf(chroma(m, 0, L), t > 0 ? f.indexOf(t) : -1); } if (bpm && kind === "loop") { const bar = 240 / bpm * SR, k = Math.min(16, Math.round(L / bar)); if (k >= 1 && type !== "Bass" && type !== "Vocal") o.chords = Array.from({ length: k }, (_, i) => chordOf(chroma(m, Math.floor(i * bar), Math.min(L, Math.floor((i + 1) * bar))))); } }
+    else if (o.chord) { const c = o.chord.match(/^([A-G]#?)(m(?!aj))?/); o.est = { key: c[1] + (c[2] || ""), sure: 50, alt: [] }; }
+    else if (o.note) o.est = null;
+    return o;
+  }
+  const CAM = { C: 8, G: 9, D: 10, A: 11, E: 12, B: 1, "F#": 2, "C#": 3, "G#": 4, "D#": 5, "A#": 6, F: 7 };
+  const camelot = (k) => { if (!k) return ""; const mi = k.endsWith("m"), r = mi ? k.slice(0, -1) : k; return mi ? CAM[NOTES[(NOTES.indexOf(r) + 3) % 12]] + "A" : CAM[r] + "B"; };
 
   const WORDS = [["Kick", /kick|\bbd\b|\bkik/], ["Snare", /snare|\bsd\b|\bsnr/], ["Clap", /clap|snap/], ["Hat", /hi-?hat|\bhats?\b|\bhh\b|\bch\b|\boh\b/], ["Cymbal", /cymbal|crash|\bride\b/], ["Tom", /\btoms?\b/],
     ["Perc", /perc|conga|bongo|shaker|\brim|tamb|cowbell|clave|wood/], ["Bass", /bass|808|\bsub\b|reese/], ["Vocal", /vocal|\bvox\b|voice|choir|chant|acap/], ["Keys", /piano|keys|rhodes|organ|\bep\b|wurli|bell|mallet|kalimba|marimba/],
@@ -157,17 +213,12 @@ const DSP = (() => {
     let am = 0; for (let i = 1; i < N / 2; i++) { const f = i * hz; if (f > 60 && f < 9000) am += pw[i]; }
     const flat = Math.exp(lg / cnt) / (am / cnt + 1e-12), bright = Math.pow(2, cen / sum), bands = [];
     for (let k = 0; k < 20; k++) { const a = 40 * Math.pow(400, k / 20), z = 40 * Math.pow(400, (k + 1) / 20); let s = 0; for (let i = Math.max(1, Math.floor(a / hz)); i <= Math.min(N / 2 - 1, Math.ceil(z / hz)); i++) s += pw[i]; bands.push(Math.max(-60, 10 * Math.log10(s / sum + 1e-9))); }
-    const ch = new Array(12).fill(0);
-    for (let i = Math.ceil(55 / hz); i < 2200 / hz; i++) if (pw[i] > pw[i - 1] && pw[i] >= pw[i + 1]) {
-      const a = Math.log(pw[i - 1] + 1e-12), c = Math.log(pw[i] + 1e-12), z = Math.log(pw[i + 1] + 1e-12), f = (i + .5 * (a - z) / (a - 2 * c + z || 1)) * hz;
-      ch[((Math.round(12 * Math.log2(f / 440)) + 9) % 12 + 12) % 12] += Math.sqrt(pw[i]);
-    }
     const env = peaks(b, 8).map((v) => v / (mx || 1)), h = hits(m), g = fromName(name), low01 = low / sum;
     const kind = g.kind || (dur > 1.6 && !/Pad|FX|Keys/.test(g.type || "") && (g.bpm || h.at.length > 4) ? "loop" : "shot");
     const type = g.type || (kind === "loop" ? (flat > .02 || low01 > .75 ? "Drums" : "Synth")
       : dur < 1.2 && low01 > .6 ? "Kick" : dur < .9 && bright > 5000 ? "Hat" : dur < .9 && flat > .05 ? "Snare" : low01 > .6 ? "Bass" : flat > .12 ? "FX" : dur > 3 ? "Pad" : dur < .4 ? "Perc" : "Synth");
-    const key = g.key || (DRUM.has(type) || flat > .05 ? "" : keyOf(ch)), bpm = g.bpm || (kind === "loop" ? tempo(h.f.subarray(0, 6000), dur) : 0);
-    return { dur, kind, type, key, bpm, guess: { type: !g.type, key: !!key && !g.key, bpm: !!bpm && !g.bpm }, peak: mx, bright, ...outline(b),
+    const bpm = g.bpm || (kind === "loop" ? tempo(h.f.subarray(0, 6000), dur) : 0), { est, ...tn } = tones(b, type, kind, bpm), key = g.key || est?.key || "";
+    return { dur, kind, type, key, bpm, ...tn, est, av: 2, guess: { type: !g.type, key: !!key && !g.key, bpm: !!bpm && !g.bpm }, peak: mx, bright, ...outline(b),
       vec: [...bands.map((v) => v / 12), ...env.map((v) => v * 1.6), Math.log2(dur + .05) * .8, Math.log2(bright) * .8] };
   }
   const dist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) * (a[i] - b[i]); return Math.sqrt(s); };
@@ -247,5 +298,5 @@ const DSP = (() => {
       ["Bass loop Fm 124bpm", pat(124, 2, (o, s) => [2, 6, 10, 13, 18, 22, 26, 29].forEach((i, n) => ton([[43.65, 43.65, 51.9, 65.4][n % 4]], .3, 7)(o, s(i), 1, .22)))]
     ].map(([n, d]) => { const b = new AudioBuffer({ length: d.length, sampleRate: SR, numberOfChannels: 1 }); b.copyToChannel(d, 0); return [n, wav(b)]; });
   }
-  return { SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, mono, like, render, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
+  return { tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, mono, like, render, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
 })();

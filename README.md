@@ -2,6 +2,10 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.7.0
+- Hör vilken not ett ljud är (med Hz, cent och hur säkert det är), vilket ackord ett slag är, tonart med Camelot och andra möjliga tonarter, och ackord per takt i loopar. Syns i listan och under INFO. Ljud som redan finns gås igenom av sig själva; det man själv har satt ändras inte.
+- EDIT > TUNE TO: stämmer ljudet till en not, även när det ligger lite snett.
+
 ## 0.6.1
 - iPhone: Edit, Enhance, Chop och Info fyller hela skärmen, LIST tar en tillbaka. Jämnare textstorlek och smalare rullister.
 
