@@ -3,7 +3,7 @@
 Victorys eget ljudbibliotek och ljudeditor ("som en egen Splice"), för Mac, iPad och iPhone. Han skriver svenska; appens text är på engelska.
 
 - `Web/` är hela gränssnittet och all ljudbehandling. Samma filer kan köras i en vanlig webbläsare (då ligger ljuden i IndexedDB) och i apparna (då går allt via bryggan `webkit.messageHandlers.sounds`, `H` i `app.js`).
-- `Sources/Shared/Library.swift` äger biblioteksmappen. **Formatet är gemensamt med andra BLONDA-appar: ändra det inte utan att tänka på SEQ.3**, som läser samma mapp som sin "core"-mapp: `<Typ>/<namn>.wav` + `_Library/sounds/<id>.json` (en fil per ljud, så att iCloud aldrig får två maskiner i samma fil).
+- `Sources/Shared/Library.swift` äger biblioteksmappen. **Formatet är gemensamt med andra BLONDA-appar: ändra det inte utan att tänka på SEQ.3**, som läser samma mapp som sin "core"-mapp: `<Typ>/<namn>.wav` + `_Library/sounds/<id>.json` ("Folders" i appen är `_Library/collections/`; på disken ligger ljuden kvar efter typ) (en fil per ljud, så att iCloud aldrig får två maskiner i samma fil).
 - `Sources/Mac` drar ut riktiga filer (NSDraggingSession). `Sources/iOS` använder UIDragInteraction. Att dra ut ljud är en av de viktigaste funktionerna för Victory.
 - Ljudkärnan (`Core/sounds_fx.cpp`) bygger på BLONDA MASTER och BLONDA motor, som ändras i sina egna repon. Bygg om `Web/fx-core.js` med `tools/bygg-karna.sh`.
 - Utseendet följer BLONDA MASTER (`ui/style.css` i blonda-master): 52 px huvud, 40 px rubrikrader, 24 px knappar (30 px på pekskärm), små versaler, rattar i grupper, linjer kant till kant, inga kort. Ändra inte till större knappar, reglage eller rundade kort.

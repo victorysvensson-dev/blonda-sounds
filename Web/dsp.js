@@ -196,7 +196,7 @@ const DSP = (() => {
     return r;
   }
 
-  function analyse(b, name) {
+  function analyse(b, name, dir = "") {   // dir = mappen ljudet låg i: den avgör när namnet inte säger något
     const m = mono(b), dur = b.duration, N = 4096, use = Math.min(m.length, 30 * SR), hop = Math.max(1024, Math.floor(use / 160));
     let mx = 0; for (let i = 0; i < m.length; i++) { const v = Math.abs(m[i]); if (v > mx) mx = v; }
     const pw = new Float64Array(N / 2), re = new Float64Array(N), im = new Float64Array(N);
@@ -213,7 +213,7 @@ const DSP = (() => {
     let am = 0; for (let i = 1; i < N / 2; i++) { const f = i * hz; if (f > 60 && f < 9000) am += pw[i]; }
     const flat = Math.exp(lg / cnt) / (am / cnt + 1e-12), bright = Math.pow(2, cen / sum), bands = [];
     for (let k = 0; k < 20; k++) { const a = 40 * Math.pow(400, k / 20), z = 40 * Math.pow(400, (k + 1) / 20); let s = 0; for (let i = Math.max(1, Math.floor(a / hz)); i <= Math.min(N / 2 - 1, Math.ceil(z / hz)); i++) s += pw[i]; bands.push(Math.max(-60, 10 * Math.log10(s / sum + 1e-9))); }
-    const env = peaks(b, 8).map((v) => v / (mx || 1)), h = hits(m), g = fromName(name), low01 = low / sum;
+    const env = peaks(b, 8).map((v) => v / (mx || 1)), h = hits(m), hint = dir ? fromName(dir) : {}, g = { ...hint, ...fromName(name), key: fromName(name).key, bpm: fromName(name).bpm }, low01 = low / sum;
     const kind = g.kind || (dur > 1.6 && !/Pad|FX|Keys/.test(g.type || "") && (g.bpm || h.at.length > 4) ? "loop" : "shot");
     const type = g.type || (kind === "loop" ? (flat > .02 || low01 > .75 ? "Drums" : "Synth")
       : dur < 1.2 && low01 > .6 ? "Kick" : dur < .9 && bright > 5000 ? "Hat" : dur < .9 && flat > .05 ? "Snare" : low01 > .6 ? "Bass" : flat > .12 ? "FX" : dur > 3 ? "Pad" : dur < .4 ? "Perc" : "Synth");

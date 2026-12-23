@@ -2,6 +2,13 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.11.0
+- MAPPAR: läggs en mapp in får programmet samma mappar som på datorn. Ljud som redan finns hamnar i rätt mapp om man lägger in mappen igen. Typer och taggar finns kvar bredvid. En mapp kan byta namn eller tas bort (ljuden är kvar).
+- Säger filnamnet inte vad det är för ljud avgör mappen (en hi-hat i "Hats" blir Hat).
+- Spelhuvudet och tiden följer det man hör, även med fördröjning i ljudkort och hörlurar.
+- Nederdelen har samma höjd för alla ljud: INFO visar alltid samma rutor och CHOP har fast plats för 32 delar.
+- "Removing" syns direkt när ljud tas bort.
+
 ## 0.10.0
 - INSPELNING: REC spelar in från mikrofonen eller ljudkortet (24 bitar), klipper tystnaden före och efter och öppnar ljudet i EDIT. Har ljudkortet fler än två ingångar går det att välja par.
 - KITS: 16 pads bredvid listan. Tryck på en tom pad för att lägga dit det valda ljudet, eller dra dit det. ASSIGN byter ljud på en pad, REC spelar in direkt till den. Varje pad har volym, tonhöjd, panorering, One-shot/Hold/Loop och choke-grupp.

@@ -98,6 +98,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         case "del": work { self.lib.delete(m["ids"] as? [String] ?? []); return nil }
         case "cols": work { try self.lib.setCollections((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [[String: Any]] ?? []); return nil }
         case "kit": work { try self.lib.setKit((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [String: Any] ?? [:]); return nil }
+        case "coldel": work { self.lib.deleteCollection(str("id")); return nil }
         case "kitdel": work { self.lib.deleteKit(str("id")); return nil }
         case "rec":
             guard m["on"] as? Bool == true else { recorder.stop(); return replyHandler(nil, nil) }

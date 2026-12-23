@@ -199,6 +199,7 @@ final class Library: NSObject, NSFilePresenter {
     func setCollections(_ l: [[String: Any]]) throws {
         for c in l { if let id = c["id"] as? String, Library.good(id), !(collections[id].map { NSDictionary(dictionary: $0).isEqual(to: c) } ?? false) { try writeJSON(c, dir("collections").appendingPathComponent(id + ".json")); collections[id] = c } }
     }
+    func deleteCollection(_ id: String) { guard Library.good(id) else { return }; remove(dir("collections").appendingPathComponent(id + ".json")); collections[id] = nil }
     func setKit(_ k: [String: Any]) throws {
         guard let id = k["id"] as? String, Library.good(id) else { throw CocoaError(.fileWriteInvalidFileName) }
         try writeJSON(k, dir("kits").appendingPathComponent(id + ".json")); kits[id] = k
