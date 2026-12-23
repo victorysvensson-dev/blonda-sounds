@@ -2,6 +2,9 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.12.0
+- FOLDERS, KITS och TYPES går att fälla ihop: tryck på rubriken. Hopfälld visar rubriken hur många den innehåller, och programmet minns valet.
+
 ## 0.11.0
 - MAPPAR: läggs en mapp in får programmet samma mappar som på datorn. Ljud som redan finns hamnar i rätt mapp om man lägger in mappen igen. Typer och taggar finns kvar bredvid. En mapp kan byta namn eller tas bort (ljuden är kvar).
 - Säger filnamnet inte vad det är för ljud avgör mappen (en hi-hat i "Hats" blir Hat).
