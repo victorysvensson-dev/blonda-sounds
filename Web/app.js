@@ -6,9 +6,11 @@ const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, re
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 // ---- i appen: ljuden ligger som vanliga filer i bibliotekets mapp, och Swift läser och skriver dem (Sources/Shared)
-const H = window.webkit?.messageHandlers?.sounds, nat = (c, o = {}) => H.postMessage({ c, ...o }); let APP = null;
+const H = window.webkit?.messageHandlers?.sounds, WR = new Set(["put", "orig", "del", "cols"]); let wr = 0, wn = 0;
+const nat = async (c, o = {}) => { if (!WR.has(c)) return H.postMessage({ c, ...o }); wr++; wn++; try { return await H.postMessage({ c, ...o }); } finally { wn--; } }; let APP = null;
 const send = async (blob) => { const t = uid(); for (let i = 0; i < Math.max(1, blob.size); i += 3e6) { const d = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob.slice(i, i + 3e6)); }); await nat("chunk", { t, d }); } return t; };
-const natPut = async (m, blob) => { if (m.id === "_cols") return nat("cols", { json: JSON.stringify(m.cols) }); const { like, ...a } = m, ext = blob ? extOf(blob) : (m.file || "").match(/\.[^.\/]+$/)?.[0] || ".wav", o = { id: m.id, want: `${m.type}/${clean(m.name)}${ext}`, json: JSON.stringify(a) }; if (blob) o.t = await send(blob); m.file = await nat("put", o); };
+const natPut = async (m, blob) => { wr++; wn++; try { return await natPut1(m, blob); } finally { wn--; } };   // hela vägen räknas som "sparas", även medan filen skickas i bitar
+const natPut1 = async (m, blob) => { if (m.id === "_cols") return nat("cols", { json: JSON.stringify(m.cols) }); const { like, ...a } = m, ext = blob ? extOf(blob) : (m.file || "").match(/\.[^.\/]+$/)?.[0] || ".wav", o = { id: m.id, want: `${m.type}/${clean(m.name)}${ext}`, json: JSON.stringify(a) }; if (blob) o.t = await send(blob); m.file = await nat("put", o); };
 const natFile = async (k) => { const o = k.endsWith(":o"), id = o ? k.slice(0, -2) : k, r = await fetch(`/__${o ? "orig" : "lib"}/${id}`); if (!r.ok) return undefined; const b = await r.blob(), e = (S.all.find((m) => m.id === id)?.file || ".wav").match(/\.[^.\/]+$/)?.[0] || ".wav"; return new File([b], id + (o ? "." + ({ "audio/aiff": "aif", "audio/x-aiff": "aif", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/flac": "flac", "audio/x-flac": "flac" }[b.type] || "wav") : e), { type: b.type }); };
 
 // ---- lagring: allt ligger i webbläsaren (IndexedDB). Går den inte att öppna fungerar allt, men bara tills sidan stängs.
@@ -418,8 +420,10 @@ const rz = new ResizeObserver(redraw); rz.observe($("#mid")); rz.observe($("#wv"
 window.claude?.hot?.snapshot(() => ({ nav: S.nav, view: S.view, kind: S.kind, q: $("#q").value, sel: S.sel?.id, tab: S.tab, e: S.e, cuts: S.cuts }));
 const boot = async (d = {}) => { draw(); logo(); await open; if (H) { document.documentElement.classList.add("app"); if (navigator.maxTouchPoints > 0) document.documentElement.classList.add("touch"); $("meta[name=viewport]").content += ",maximum-scale=1"; APP = await nat("info"); $("#ver").textContent = APP.version; logo(); await reload(true); } if (db) try { const l = await tx(["meta"], "readonly", (t) => t.objectStore("meta").getAll()); S.cols = l.find((m) => m.id === "_cols")?.cols || []; S.all = [...l.filter((m) => m.id !== "_cols"), ...S.all]; } catch {} S.nav = d.nav || "all"; S.view = d.view || "list"; S.kind = d.kind || ""; $("#q").value = d.q || ""; S.tab = d.tab || ""; draw(); const m = S.all.find((x) => x.id === d.sel); if (m) { await select(m); if (d.e) setE({ ...NEW(), ...d.e }); if (d.cuts?.length) S.cuts = d.cuts; panel(); wave(); } upgrade(); };
 // läser om biblioteket från disken: vid start, vid byte av mapp och när en annan maskin har ändrat något
+// Sparas något medan mappen läses är läsningen redan gammal och får inte skriva över det nya: då läses den om.
+async function fresh() { for (let i = 0; i < 60; i++) { if (!wn) { const k = wr, r = await nat("index"); if (k === wr && !wn) return r; } await new Promise((r) => setTimeout(r, 80)); } return null; }
 async function reload(all) {
-  const r = await nat("index"), l = JSON.parse(r.sounds), at = new Map(S.all.map((m) => [m.id, m])); S.cols = JSON.parse(r.cols); let again = null;
+  const r = await fresh(); if (!r) return; const l = JSON.parse(r.sounds), at = new Map(S.all.map((m) => [m.id, m])); S.cols = JSON.parse(r.cols); let again = null;
   S.all = l.filter((m) => Array.isArray(m.vec) && m.name).map((m) => { const h = all ? null : at.get(m.id); if (!h) return m; if ((h.v || 0) !== (m.v || 0)) { cache.delete(m.id); if (S.sel === h) again = h; } for (const k of Object.keys(h)) if (!(k in m)) delete h[k]; return Object.assign(h, m); });
   if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel();
 }

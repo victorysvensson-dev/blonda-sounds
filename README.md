@@ -6,6 +6,7 @@ Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 - Nytt utseende efter BLONDA MASTER och AMALGAMATE: mindre text och knappar, rubrikrader, linjer kant till kant, versionen i prickar och det valda ljudet i accentfärg.
 - EDIT och ENHANCE har rattar i grupper. Dra uppåt eller nedåt (Shift = fint), dubbelklick nollställer, dubbelklick på siffran skriver ett värde, hjulet finjusterar.
 - ENHANCE visar alla 13 moduler på rad som en kedja med egen av/på-knapp, och EQ visar alla band samtidigt med en bred graf. Dubbelklick på en EQ-punkt nollställer den, hjulet ändrar bredden.
+- Rättat: ändrades ett ljud precis när biblioteksmappen lästes om kunde den äldre läsningen skriva över ändringen.
 - Tid och längd visas bredvid spelknappen. UNDO, RESET och SAVE ligger i rubrikraden.
 
 ## 0.8.0
