@@ -1,0 +1,21 @@
+name: Apple - nyckel och paket-id
+# Snabb kontroll på Linux: nyckeln fungerar, paket-id se.blonda.sounds är registrerat, och finns appen i App Store Connect?
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ['.github/workflows/apple.yml'] }
+jobs:
+  apple:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: { K: "${{ secrets.ASC_KEY_ID }}", I: "${{ secrets.ASC_ISSUER_ID }}", P: "${{ secrets.ASC_KEY_P8 }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          [ -n "$K" ] && [ -n "$I" ] && [ -n "$P" ] || { echo "::error::en eller flera secrets saknas"; exit 1; }
+          F="$RUNNER_TEMP/asc.p8"
+          if printf '%s' "$P" | grep -q "BEGIN PRIVATE KEY"; then printf '%s\n' "$P" > $F
+          else { echo "-----BEGIN PRIVATE KEY-----"; printf '%s' "$P" | tr -d ' \r' | grep -v '^$'; echo "-----END PRIVATE KEY-----"; } > $F; fi
+          openssl pkey -in $F -noout || { echo "::error::ASC_KEY_P8 är ingen giltig .p8-nyckel"; exit 1; }
+          pip install -q pyjwt cryptography requests
+          python3 tools/asc.py paket se.blonda.sounds && echo "::notice::nyckeln fungerar, paket-id är registrerat"
+          python3 tools/asc.py app se.blonda.sounds > /dev/null && echo "::notice::appen finns i App Store Connect" || echo "::notice::appen finns inte i App Store Connect än"
