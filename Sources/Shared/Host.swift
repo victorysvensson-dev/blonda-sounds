@@ -16,7 +16,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
     static let scheme = "sounds"
     weak var platform: Platform?
     weak var web: WKWebView?
-    let lib = Library.shared
+    let lib = Library.shared, recorder = Recorder()
     let selfTest = ProcessInfo.processInfo.arguments.contains("-selftest")
     var onReport: ((String) -> Void)?
     private var uploads: [String: Data] = [:]
@@ -67,6 +67,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
             }
             return
         }
+        if path.hasPrefix("/__rec/") { let u = recorder.url; lib.q.async { let d = try? Data(contentsOf: u); DispatchQueue.main.async { answer(d, "wav") } }; return }
         let f = pages.appendingPathComponent(path == "/" ? "index.html" : String(path.dropFirst())).standardizedFileURL
         answer(f.path.hasPrefix(pages.path + "/") ? try? Data(contentsOf: f) : nil, f.pathExtension.lowercased())
     }
@@ -86,7 +87,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
             let i = Bundle.main.infoDictionary ?? [:]
             replyHandler(["platform": platform?.name ?? "", "version": i["CFBundleShortVersionString"] ?? "", "build": i["CFBundleVersion"] ?? "", "folder": folderText(), "icloud": lib.inCloud, "standard": lib.isDefault, "selftest": selfTest], nil)
         case "index":
-            work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["sounds": try j(Array(self.lib.sounds.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
+            work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["sounds": try j(Array(self.lib.sounds.values)), "kits": try j(Array(self.lib.kits.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
         case "chunk":   // en bit av en fil som är på väg in: base64
             guard let d = Data(base64Encoded: str("d")) else { return replyHandler(nil, "bad data") }
             uploads[str("t"), default: Data()].append(d); replyHandler(nil, nil)
@@ -96,6 +97,13 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         case "orig": work { try self.lib.setOriginal(str("id"), ext: str("ext"), try take()); return nil }
         case "del": work { self.lib.delete(m["ids"] as? [String] ?? []); return nil }
         case "cols": work { try self.lib.setCollections((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [[String: Any]] ?? []); return nil }
+        case "kit": work { try self.lib.setKit((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [String: Any] ?? [:]); return nil }
+        case "kitdel": work { self.lib.deleteKit(str("id")); return nil }
+        case "rec":
+            guard m["on"] as? Bool == true else { recorder.stop(); return replyHandler(nil, nil) }
+            recorder.start(first: m["first"] as? Int ?? 0, level: { [weak self] v in self?.js("window.soundsRec&&soundsRec(\(v.isFinite ? v : 0))") }) { r in
+                switch r { case .success(let v): replyHandler(v, nil); case .failure(let e): replyHandler(nil, e.localizedDescription) }
+            }
         case "save":
             guard let d = uploads.removeValue(forKey: str("t")) else { return replyHandler(nil, "no data") }
             do { let f = try out(d, str("name")); platform?.save(f) { replyHandler($0, nil) } } catch { replyHandler(nil, error.localizedDescription) }

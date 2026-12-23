@@ -2,6 +2,13 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.10.0
+- INSPELNING: REC spelar in från mikrofonen eller ljudkortet (24 bitar), klipper tystnaden före och efter och öppnar ljudet i EDIT. Har ljudkortet fler än två ingångar går det att välja par.
+- KITS: 16 pads bredvid listan. Tryck på en tom pad för att lägga dit det valda ljudet, eller dra dit det. ASSIGN byter ljud på en pad, REC spelar in direkt till den. Varje pad har volym, tonhöjd, panorering, One-shot/Hold/Loop och choke-grupp.
+- Kits sparas av sig själva, en fil per kit i `_Library/kits/`, och följer med i iCloud och i biblioteksfilen.
+- CHOP har TO KIT: delarna sparas och hamnar på pads. MORE i kitet fyller tomma pads, kopierar, exporterar en WAV per pad och tar bort.
+- På Mac spelar tangenterna ZXCV, ASDF, QWER och 1234 kitet.
+
 ## 0.9.1
 - iPhone Duo: en remsa i kanten med stora knappar för upp och ned (håll inne för att springa genom listan), plats i listan, play, favorit, liknande och slumpa. Finns både utfälld och hopfälld, och på liggande pekskärm utan remsa som en smal spalt.
 - Osparade ändringar ligger kvar på ljudet när man bläddrar vidare och tillbaka.

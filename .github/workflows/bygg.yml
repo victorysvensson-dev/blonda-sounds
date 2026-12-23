@@ -41,7 +41,7 @@ jobs:
           for i in $(seq 1 180); do grep -q SELFTEST-END ut/stdout.txt && break; kill -0 $PID 2>/dev/null || break; sleep 1; done
           sleep 2; screencapture -x ut/mac.png || true; kill $PID 2>/dev/null || true
           sed -n '/SELFTEST-BEGIN/,/SELFTEST-END/p' ut/stdout.txt | sed '1d;$d' > ut/selftest.json; cat ut/selftest.json; [ -s ut/selftest.json ] || tail -40 ut/stdout.txt
-          python3 -c "import json,sys;r=json.load(open('ut/selftest.json'));sys.exit(1 if r['fel'] or len(r['ok'])<21 else 0)"
+          python3 -c "import json,sys;r=json.load(open('ut/selftest.json'));sys.exit(1 if r['fel'] or len(r['ok'])<24 else 0)"
       - name: Paketera
         run: ditto -c -k --sequesterRsrc --keepParent "dd/Build/Products/Release/BLONDA SOUNDS.app" "ut/BLONDA-SOUNDS-mac.zip"
       - name: Resultatet till grenen ci-mac
@@ -76,6 +76,7 @@ jobs:
           kor() {
             n=$1; U=$2; echo "== $n $U"; starta $U; sleep 10
             for f in 1 2 3; do T 300 xcrun simctl install $U "$APP" && break; sleep 15; done
+            T 60 xcrun simctl privacy $U grant microphone $B || true
             for f in 1 2 3; do
               T 240 xcrun simctl launch --terminate-running-process $U $B -selftest || true
               D=$(T 60 xcrun simctl get_app_container $U $B data || true)
@@ -91,7 +92,7 @@ jobs:
           kor iphone "$(valj 'iPhone Duo' 'Pro Max' 'iPhone')"
           python3 -c "
           import json,sys
-          sys.exit(any(r['fel'] or len(r['ok'])<21 for r in (json.load(open('ut/%s.json'%n)) for n in ('ipad','iphone'))))"
+          sys.exit(any(r['fel'] or len(r['ok'])<24 for r in (json.load(open('ut/%s.json'%n)) for n in ('ipad','iphone'))))"
       - name: Resultatet till grenen ci-ios
         if: always()
         run: |

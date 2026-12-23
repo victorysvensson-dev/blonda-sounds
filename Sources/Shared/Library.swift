@@ -4,6 +4,7 @@ import Foundation
 ///   <mapp>/<Typ>/<namn>.wav            ljuden, sorterade efter typ
 ///   <mapp>/_Library/sounds/<id>.json   allt appen vet om ett ljud, en fil per ljud (så att två maskiner aldrig skriver i samma fil)
 ///   <mapp>/_Library/collections/<id>.json
+///   <mapp>/_Library/kits/<id>.json     16 pads som pekar på ljudens id
 ///   <mapp>/_Library/originals/<id>.<ändelse>.orig   första versionen av ett ljud man sparat över (ingen ljudändelse, så att andra appar inte listar den)
 /// Ligger mappen i iCloud Drive sköter iCloud synken. All filtrafik går på en egen kö.
 final class Library: NSObject, NSFilePresenter {
@@ -12,6 +13,7 @@ final class Library: NSObject, NSFilePresenter {
     private(set) var root: URL
     private(set) var sounds: [String: [String: Any]] = [:]
     private(set) var collections: [String: [String: Any]] = [:]
+    private(set) var kits: [String: [String: Any]] = [:]
     var onChange: (() -> Void)?
     private let fm = FileManager.default
     private var scoped = false, rescanWork: DispatchWorkItem?
@@ -60,7 +62,7 @@ final class Library: NSObject, NSFilePresenter {
     var isDefault: Bool { UserDefaults.standard.data(forKey: Library.key) == nil }
     var inCloud: Bool { root.path.contains("/Mobile Documents/") || fm.isUbiquitousItem(at: root) }
     private func dir(_ s: String) -> URL { root.appendingPathComponent("_Library/" + s, isDirectory: true) }
-    private func prepare() { for d in ["sounds", "collections", "originals"] { try? fm.createDirectory(at: dir(d), withIntermediateDirectories: true) } }
+    private func prepare() { for d in ["sounds", "collections", "kits", "originals"] { try? fm.createDirectory(at: dir(d), withIntermediateDirectories: true) } }
 
     /// Byter mapp. Finns redan ett bibliotek där läggs ljuden härifrån till; annars följer allt med. Den gamla mappen lämnas orörd.
     func use(folder picked: URL) throws -> Int {
@@ -70,13 +72,14 @@ final class Library: NSObject, NSFilePresenter {
         let content = ((try? fm.contentsOfDirectory(atPath: picked.path)) ?? []).filter { !$0.hasPrefix(".") }
         if !has && !content.isEmpty { target = picked.appendingPathComponent("BLONDA SOUNDS", isDirectory: true) }
         if target.standardizedFileURL == root.standardizedFileURL { if ok { picked.stopAccessingSecurityScopedResource() }; return 0 }
-        let oldRoot = root, oldScoped = scoped, old = sounds, oldCols = collections
+        let oldRoot = root, oldScoped = scoped, old = sounds, oldCols = collections, oldKits = kits
         do {
             try fm.createDirectory(at: target, withIntermediateDirectories: true)
             NSFileCoordinator.removeFilePresenter(self)
             root = target; prepare(); load()
             var n = 0
             for (_, c) in oldCols { if let id = c["id"] as? String, collections[id] == nil { try writeJSON(c, dir("collections").appendingPathComponent(id + ".json")); collections[id] = c } }
+            for (id, k) in oldKits { if let have = kits[id], num(have["u"]) >= num(k["u"]) { continue }; try setKit(k) }
             for (id, m) in old {
                 if let have = sounds[id], num(have["u"]) >= num(m["u"]) { continue }
                 guard let rel = m["file"] as? String else { continue }
@@ -92,7 +95,7 @@ final class Library: NSObject, NSFilePresenter {
             NSFileCoordinator.addFilePresenter(self)
             return n
         } catch {
-            root = oldRoot; sounds = old; collections = oldCols
+            root = oldRoot; sounds = old; collections = oldCols; kits = oldKits
             NSFileCoordinator.addFilePresenter(self)
             if ok { picked.stopAccessingSecurityScopedResource() }
             throw error
@@ -140,7 +143,7 @@ final class Library: NSObject, NSFilePresenter {
         }
         return out
     }
-    func load() { sounds = scan(dir("sounds")); collections = scan(dir("collections")) }
+    func load() { sounds = scan(dir("sounds")); collections = scan(dir("collections")); kits = scan(dir("kits")) }
     static func good(_ id: String) -> Bool { !id.isEmpty && id.count < 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
 
     // MARK: ljuden
@@ -196,6 +199,11 @@ final class Library: NSObject, NSFilePresenter {
     func setCollections(_ l: [[String: Any]]) throws {
         for c in l { if let id = c["id"] as? String, Library.good(id), !(collections[id].map { NSDictionary(dictionary: $0).isEqual(to: c) } ?? false) { try writeJSON(c, dir("collections").appendingPathComponent(id + ".json")); collections[id] = c } }
     }
+    func setKit(_ k: [String: Any]) throws {
+        guard let id = k["id"] as? String, Library.good(id) else { throw CocoaError(.fileWriteInvalidFileName) }
+        try writeJSON(k, dir("kits").appendingPathComponent(id + ".json")); kits[id] = k
+    }
+    func deleteKit(_ id: String) { guard Library.good(id) else { return }; remove(dir("kits").appendingPathComponent(id + ".json")); kits[id] = nil }
     /// Ljud man drar ut med ändringar som inte är sparade: de får ligga kvar, eftersom Live kan spela dem från den plats de drogs från.
     func export(_ d: Data, name: String) throws -> URL {
         let folder = root.appendingPathComponent("_Library/dragged", isDirectory: true), n = (name as NSString).deletingPathExtension, e = (name as NSString).pathExtension
@@ -214,8 +222,8 @@ final class Library: NSObject, NSFilePresenter {
             self.rescanWork?.cancel()
             let w = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                let a = self.sounds, b = self.collections; self.load()
-                if !NSDictionary(dictionary: a).isEqual(to: self.sounds) || !NSDictionary(dictionary: b).isEqual(to: self.collections) { DispatchQueue.main.async { self.onChange?() } }
+                let a = self.sounds, b = self.collections, c = self.kits; self.load()
+                if !NSDictionary(dictionary: a).isEqual(to: self.sounds) || !NSDictionary(dictionary: b).isEqual(to: self.collections) || !NSDictionary(dictionary: c).isEqual(to: self.kits) { DispatchQueue.main.async { self.onChange?() } }
             }
             self.rescanWork = w; self.q.asyncAfter(deadline: .now() + delay, execute: w)
         }
