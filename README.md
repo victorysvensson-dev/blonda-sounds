@@ -2,6 +2,11 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.8.0
+- TRUNCATE i EDIT: dra i vågen för att markera det som ska vara kvar och tryck TRUNCATE (eller T). Går att göra flera gånger, ångra och nollställa tills man sparar. Dubbelklick tar bort markeringen.
+- Hela gränssnittet är putsat: lugnare färger med gult bara där det betyder något, samlade knappgrupper, rubriker i listan som sorterar, reglage som visar hur långt från noll de står, och EDIT uppdelat i fyra tydliga delar.
+- CMD+Z ångrar i EDIT och ENHANCE.
+
 ## 0.7.0
 - Hör vilken not ett ljud är (med Hz, cent och hur säkert det är), vilket ackord ett slag är, tonart med Camelot och andra möjliga tonarter, och ackord per takt i loopar. Syns i listan och under INFO. Ljud som redan finns gås igenom av sig själva; det man själv har satt ändras inte.
 - EDIT > TUNE TO: stämmer ljudet till en not, även när det ligger lite snett.

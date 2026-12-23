@@ -20,8 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         web.setValue(false, forKey: "drawsBackground")
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "BLONDA SOUNDS"; window.minSize = NSSize(width: 720, height: 560); window.contentView = web; window.delegate = self
-        window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
-        window.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 18/255, green: 18/255, blue: 18/255, alpha: 1) : NSColor(srgbRed: 213/255, green: 213/255, blue: 208/255, alpha: 1) }
+        window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden; window.isReleasedWhenClosed = false
+        window.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 17/255, green: 17/255, blue: 17/255, alpha: 1) : NSColor(srgbRed: 216/255, green: 216/255, blue: 211/255, alpha: 1) }
         window.center(); window.setFrameAutosaveName("main"); window.makeKeyAndOrderFront(nil); window.makeFirstResponder(web)
         NSApp.activate(ignoringOtherApps: true)
         host.onReport = { s in print("SELFTEST-BEGIN\n\(s)\nSELFTEST-END"); fflush(stdout) }

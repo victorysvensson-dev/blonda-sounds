@@ -262,6 +262,7 @@ const DSP = (() => {
   function peak(b, a = 0, z = 1) { let m = 0; for (const x of chans(b)) for (let i = Math.floor(a * b.length), e = Math.floor(z * b.length); i < e; i++) { const v = Math.abs(x[i]); if (v > m) m = v; } return m; }
   function rms(b) { let s = 0; for (const x of chans(b)) for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / b.length / b.numberOfChannels) + 1e-9; }
   function scale(b, g) { for (const x of chans(b)) for (let i = 0; i < x.length; i++) x[i] *= g; return b; }
+  function slice(b, a, z) { const s = Math.round(a * b.length), n = Math.max(32, Math.round(z * b.length) - s), o = new AudioBuffer({ length: n, sampleRate: b.sampleRate, numberOfChannels: b.numberOfChannels }); chans(b).forEach((x, i) => o.copyToChannel(x.subarray(s, s + n), i)); return o; }
   const finish = (b, e) => { const g = Math.pow(10, e.gain / 20) * (e.norm ? .891 / Math.max(1e-9, peak(b)) : 1); return g === 1 ? b : scale(b, g); };
   // var ljudet börjar och slutar: över -50 dB under toppen, med lite luft på var sida
   function silence(b) { const t = peak(b) * .00316, cs = chans(b); let a = 0, z = b.length - 1; const q = (i) => cs.every((x) => Math.abs(x[i]) < t); while (a < z && q(a)) a++; while (z > a && q(z)) z--; return a >= z ? [0, 1] : [Math.max(0, a - 48) / b.length, Math.min(b.length, z + 960) / b.length]; }
@@ -298,5 +299,5 @@ const DSP = (() => {
       ["Bass loop Fm 124bpm", pat(124, 2, (o, s) => [2, 6, 10, 13, 18, 22, 26, 29].forEach((i, n) => ton([[43.65, 43.65, 51.9, 65.4][n % 4]], .3, 7)(o, s(i), 1, .22)))]
     ].map(([n, d]) => { const b = new AudioBuffer({ length: d.length, sampleRate: SR, numberOfChannels: 1 }); b.copyToChannel(d, 0); return [n, wav(b)]; });
   }
-  return { tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, mono, like, render, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
+  return { tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, mono, like, render, slice, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
 })();
