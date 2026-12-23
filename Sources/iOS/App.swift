@@ -32,7 +32,7 @@ final class PageController: UIViewController, Platform, UIDocumentPickerDelegate
     override func loadView() {
         host.platform = self
         web = WKWebView(frame: .zero, configuration: host.configuration())
-        let bg = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 17/255, green: 17/255, blue: 17/255, alpha: 1) : UIColor(red: 216/255, green: 216/255, blue: 211/255, alpha: 1) }
+        let bg = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 18/255, green: 18/255, blue: 18/255, alpha: 1) : UIColor(red: 216/255, green: 216/255, blue: 211/255, alpha: 1) }
         web.isOpaque = false; web.backgroundColor = bg; web.scrollView.backgroundColor = bg
         web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false
         web.allowsLinkPreview = false

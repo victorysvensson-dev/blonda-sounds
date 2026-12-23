@@ -6,6 +6,7 @@ Victorys eget ljudbibliotek och ljudeditor ("som en egen Splice"), för Mac, iPa
 - `Sources/Shared/Library.swift` äger biblioteksmappen. **Formatet är gemensamt med andra BLONDA-appar: ändra det inte utan att tänka på SEQ.3**, som läser samma mapp som sin "core"-mapp: `<Typ>/<namn>.wav` + `_Library/sounds/<id>.json` (en fil per ljud, så att iCloud aldrig får två maskiner i samma fil).
 - `Sources/Mac` drar ut riktiga filer (NSDraggingSession). `Sources/iOS` använder UIDragInteraction. Att dra ut ljud är en av de viktigaste funktionerna för Victory.
 - Ljudkärnan (`Core/sounds_fx.cpp`) bygger på BLONDA MASTER och BLONDA motor, som ändras i sina egna repon. Bygg om `Web/fx-core.js` med `tools/bygg-karna.sh`.
+- Utseendet följer BLONDA MASTER (`ui/style.css` i blonda-master): 52 px huvud, 40 px rubrikrader, 24 px knappar (30 px på pekskärm), små versaler, rattar i grupper, linjer kant till kant, inga kort. Ändra inte till större knappar, reglage eller rundade kort.
 - Vågformer ritas aldrig som prickar. Inga emojis. Versionen står i `VERSION` och visas uppe till vänster.
 - Appen har inget med hans TP-7- eller packs-mappar att göra: den innehåller bara det han själv lägger in.
 - Bygget (`.github/workflows/bygg.yml`) kör självtestet (`Web/selftest.js`) på Mac, iPad och iPhone och laddar sedan upp till TestFlight. Resultat och bilder hamnar på grenarna `ci-mac` och `ci-ios`.
