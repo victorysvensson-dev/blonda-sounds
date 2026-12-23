@@ -1,0 +1,24 @@
+name: Prov Mac
+on: { push: { branches: [prov-mac] } }
+permissions: { contents: write }
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          brew install xcodegen; xcodegen; mkdir -p ut
+          xcodebuild -project Sounds.xcodeproj -scheme SoundsMac -configuration Release -derivedDataPath dd CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build > ut/bygg.log 2>&1 || { tail -30 ut/bygg.log; exit 1; }
+          APP="dd/Build/Products/Release/BLONDA SOUNDS.app"; codesign --force --deep -s - --options runtime --entitlements Sounds-Mac.entitlements "$APP"
+          for v in a b; do
+            "$APP/Contents/MacOS/BLONDA SOUNDS" -selftest > ut/$v.txt 2>&1 & P=$!
+            for i in $(seq 1 120); do grep -q SELFTEST-END ut/$v.txt && break; sleep 1; done
+            for s in 1 2 4 8; do sleep $s; screencapture -x ut/${v}_$s.png; done; kill $P; sleep 2
+          done
+          "$APP/Contents/MacOS/BLONDA SOUNDS" > ut/c.txt 2>&1 & P=$!
+          for s in 3 6; do sleep $s; screencapture -x ut/c_$s.png; done; kill $P || true
+      - if: always()
+        run: |
+          cd ut && git init -q -b ci-prov && git add -A && git -c user.name=ci -c user.email=ci@blonda.studio commit -q -m prov
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-prov
