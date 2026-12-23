@@ -1,6 +1,6 @@
 {
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.9.0";
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.9.1";
 const S = { all: [], cols: [], nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
 const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {}, crop: null }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -32,7 +32,7 @@ function start(b, id, loop, from = 0, dur) { from = Math.max(0, Math.min(from, b
 let asked = 0;
 async function play(m) { ctx(); const k = ++asked; try { const b = await buffer(m); if (k !== asked) return; const o = S.sel === m && S.buf ? isEd() ? await out() : S.buf : b; if (k !== asked || !o) return; start(o, m.id, S.loop && m.kind === "loop"); } catch { toast("Could not play this sound"); } }
 function toggle(m) { if (now && now.id === m.id) stop(); else play(m); }
-function marks() { $$(".r").forEach((r) => { const p = !!now && now.id === r.dataset.id; if (p !== r.classList.contains("pl")) { r.classList.toggle("pl", p); r.querySelector("use").setAttribute("href", p ? "#s-stop" : "#s-play"); } }); const p = !!now && !!S.sel && now.id === S.sel.id; $("#pb").classList.toggle("on", p); $("#pb use").setAttribute("href", p ? "#s-stop" : "#s-play"); wave(); if (S.view === "map") map(); }
+function marks() { $$(".r").forEach((r) => { const p = !!now && now.id === r.dataset.id; if (p !== r.classList.contains("pl")) { r.classList.toggle("pl", p); r.querySelector("use").setAttribute("href", p ? "#s-stop" : "#s-play"); } }); const p = !!now && !!S.sel && now.id === S.sel.id; $("#pb").classList.toggle("on", p); $("#pb use").setAttribute("href", p ? "#s-stop" : "#s-play"); rail(); wave(); if (S.view === "map") map(); }
 let raf = 0; const tick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (now) { wave(); tick(); } }); };
 
 // ---- prickar
@@ -68,7 +68,7 @@ function draw() {
   $$("[data-kind]").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.kind)); $$("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
   const so = $("#so").value, h = (k, t, c = "") => `<button class="${c}${so === k ? " on" : ""}" data-so="${k}">${t}</button>`;
   $("#ls").innerHTML = (cur.length ? `<div id="lh"><span></span>${h("name", "Name")}${h("new", "Newest first")}${h("type", "Type", "t")}${h("key", "Key")}${h("bpm", "Bpm")}${h("dur", "Length", "l")}</div>` : "") + cur.slice(0, S.show).map((m) => `<div class="r${S.sel === m ? " on" : ""}" data-id="${m.id}"${APP && APP.platform !== "mac" ? "" : ` draggable="true"`}><button class="ib" data-a="play" aria-label="Play ${esc(m.name)}">${ic("play")}</button><div><div class="nm">${esc(m.name)}</div><div class="su">${S.sim ? m.like + " % alike " : ""}<span class="ab">${esc(about(m))} </span>${esc(m.tags.join(", "))}</div></div>${spark(m)}<span class="m t">${esc(m.type)}</span><span class="m">${esc(tone(m))}</span><span class="m">${m.bpm ? Math.round(m.bpm) : ""}</span><span class="m l">${len(m.dur)}</span><button class="ib" data-a="sim" aria-label="Find similar" title="Find similar">${ic("sim")}</button><button class="ib fv${m.fav ? " on" : ""}" data-a="fav" aria-label="Favourite" aria-pressed="${!!m.fav}" title="Favourite">${ic("fav")}</button></div>`).join("") + (cur.length > S.show ? `<div style="padding:12px 16px"><button class="k" data-a="more">Show more (${cur.length - S.show})</button></div>` : "") + (has && !cur.length ? `<p style="padding:20px 16px;margin:0;color:var(--mute)">No sounds match. <button data-a="clr" style="text-decoration:underline">Clear filters</button></p>` : "");
-  marks(); dock(); if (S.view === "map") map(); empty();
+  marks(); dock(); rail(); if (S.view === "map") map(); empty();
 }
 function dock() { const m = S.sel; $("#dk").hidden = !m; if (!m) return; $("#dn b").textContent = m.name; $("#dn span").textContent = about(m); $("#lp").style.color = S.loop ? "var(--a)" : ""; $("#lp").setAttribute("aria-pressed", S.loop); $$("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab)); const big = isEd() || S.tab === "chop"; $("#wb").classList.toggle("big", big); $("#dk").classList.toggle("fx", S.tab === "fx"); $("#dk").classList.toggle("open", !!S.tab); if (!big) S.v = { a: 0, b: 1 }; wave(); }
 // vågen: båda kanalerna, topp (ljus) och medelnivå (hel), tidslinje, slag, fades. Bilden ritas om bara när något ändrats; spelhuvudet läggs ovanpå.
@@ -146,8 +146,10 @@ $("#map").onpointerdown = (e) => { dn = true; $("#map").setPointerCapture(e.poin
 $("#map").onpointermove = (e) => { if (!dn) return; const m = near(e); if (m && m !== gl) { gl = m; select(m); play(m); } }; $("#map").onpointerup = $("#map").onpointercancel = () => { dn = false; };
 
 // ---- välja, redigera
+const stash = new Map();   // osparade ändringar följer med ljudet när man bläddrar vidare och tillbaka
 async function select(m) {
-  if (S.sel === m) return; S.sel = m; S.cmp = false; S.e = NEW(); S.undo = []; S.cuts = []; S.buf = null; S.v = { a: 0, b: 1 }; pk = null; rend = null;
+  if (S.sel === m) return; if (S.sel && dirty()) stash.set(S.sel.id, { e: S.e, undo: S.undo, v: S.sel.v }); const old = stash.get(m.id); stash.delete(m.id);
+  S.sel = m; S.cmp = false; S.e = NEW(); S.undo = []; if (old && old.v === m.v) { S.e = old.e; S.undo = old.undo; } S.cuts = []; S.buf = null; S.v = { a: 0, b: 1 }; pk = null; rend = null;
   $$(".r").forEach((r) => r.classList.toggle("on", r.dataset.id === m.id)); dock(); panel();
   try { const b = await buffer(m); if (S.sel !== m) return; S.full = S.buf = b; if (S.e.crop) cropped(); if (S.tab === "chop") cut("hits"); if (isEd()) { out(); vals(); } wave(); } catch { toast("Could not read this sound"); }
 }
@@ -264,7 +266,7 @@ $("#pn").addEventListener("click", async (e) => {
     if (d.e === "reset") { keep(); setE(NEW()); S.cmp = false; if (S.tab === "fx") panel(); return edited(); }
     if (d.e === "sil") { const [a, z] = DSP.silence(S.buf); keep(); S.e.a = a; S.e.b = z; return edited(); }
     if (d.e === "over") return overwrite(m);
-    if (d.e === "save") { S.cmp = false; const b = await out(), x = S.e; if (!b || S.sel !== m) return; const name = m.name.replace(/ edit( \d+)?$/, ""), n = S.all.filter((y) => y.name.startsWith(name + " edit")).length; const nm = await addEdited(name + " edit" + (n ? " " + (n + 1) : ""), b, m, { kind: m.kind, ...after(m, x) }); draw(); select(nm); return toast("Saved as a new sound"); }
+    if (d.e === "save") { S.cmp = false; const b = await out(), x = S.e; if (!b || S.sel !== m) return; const name = m.name.replace(/ edit( \d+)?$/, ""), n = S.all.filter((y) => y.name.startsWith(name + " edit")).length; const nm = await addEdited(name + " edit" + (n ? " " + (n + 1) : ""), b, m, { kind: m.kind, ...after(m, x) }); S.e = NEW(); draw(); select(nm); return toast("Saved as a new sound"); }
     keep(); S.e[d.e] = !S.e[d.e]; edited();
   } else if (d.c === "save" && S.buf) { const n = S.cuts.length, bf = S.buf, cs = S.cuts.map((_, i) => part(i)); b.disabled = true; for (let i = 0; i < n; i++) await addEdited(`${m.name} ${String(i + 1).padStart(2, "0")}`, DSP.render(bf, { ...NEW(), a: cs[i][0], b: cs[i][1], fo: .003 }), m, { kind: "shot", ...(DSP.DRUM.has(m.type) ? { type: DSP.analyse(DSP.render(bf, { ...NEW(), a: cs[i][0], b: cs[i][1] }), "one-shot").type, guess: { type: true } } : {}) }); draw(); panel(); toast(n + " parts saved in the library"); }
   else if (d.c) cut(d.c);
@@ -413,7 +415,26 @@ $("#th").onclick = () => { const r = document.documentElement, d = getComputedSt
 $("#ex").onclick = async () => { const m = S.sel; if (!S.buf) return; S.cmp = false; const o = isEd() ? await out() : S.buf; if (!o) return; const data = DSP.wav(o), filename = clean(m.name) + ".wav"; if (!window.claude) return saveFile(filename, data);
   // Claude släpper inte igenom .wav, så där ligger filen i en zip
   if (await saveFile(clean(m.name) + ".zip", await ZIP.make([{ name: filename, blob: data }]))) toast("Saved as a zip with the WAV inside. Dragging the name out gives the WAV directly.", null, 8000); };
-addEventListener("keydown", (e) => { if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== "range") { if (e.key === "Escape") e.target.blur(); return; } if ((e.metaKey || e.ctrlKey) && e.key === "z" && isEd() && S.undo.length) { e.preventDefault(); return $("[data-e=undo]").click(); } if (e.metaKey || e.ctrlKey || $("#dg").open) return; if (e.key === "t" && S.tab === "edit" && S.buf) return truncate(); const i = cur.indexOf(S.sel), go = (m) => { if (!m) return; select(m); play(m); $(`.r[data-id="${m.id}"]`)?.scrollIntoView({ block: "nearest" }); }; if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); S.sel && toggle(S.sel); } else if (e.target.type === "range") return; else if (e.key === "ArrowDown") { e.preventDefault(); go(cur[i + 1]); } else if (e.key === "ArrowUp") { e.preventDefault(); go(cur[Math.max(0, i - 1)]); } else if (e.key === "/") { e.preventDefault(); $("#q").focus(); } else if (e.key === "f" && S.sel) { S.sel.fav = !S.sel.fav; put(S.sel); draw(); } else if (e.key === "s" && S.sel) similar(S.sel); });
+addEventListener("keydown", (e) => { if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== "range") { if (e.key === "Escape") e.target.blur(); return; } if ((e.metaKey || e.ctrlKey) && e.key === "z" && isEd() && S.undo.length) { e.preventDefault(); return $("[data-e=undo]").click(); } if (e.metaKey || e.ctrlKey || $("#dg").open) return; if (e.key === "t" && S.tab === "edit" && S.buf) return truncate(); if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); S.sel && toggle(S.sel); } else if (e.target.type === "range") return; else if (e.key === "ArrowDown") { e.preventDefault(); step(1); } else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); } else if (e.key === "/") { e.preventDefault(); $("#q").focus(); } else if (e.key === "f" && S.sel) { S.sel.fav = !S.sel.fav; put(S.sel); draw(); } else if (e.key === "s" && S.sel) similar(S.sel); else if (e.key === "r") rnd(); });
+
+// ---- bläddra: pilarna på tangentbordet och remsan på iPhone Duo
+const see = () => S.sel && $(`.r[data-id="${S.sel.id}"]`)?.scrollIntoView({ block: "nearest" });
+function go(m, quiet) { if (!m) return; const i = cur.indexOf(m); if (i >= S.show) { S.show = i + 150; draw(); } select(m); if (!quiet) play(m); see(); rail(); }
+function step(d, quiet) { const i = cur.indexOf(S.sel); go(cur[i < 0 ? 0 : Math.max(0, i + d)], quiet); }
+function rnd() { const l = cur.filter((m) => m !== S.sel); go(l[Math.floor(Math.random() * l.length)]); }
+function rail() { const i = cur.indexOf(S.sel); $("#rn").textContent = cur.length ? `${i < 0 ? "–" : i + 1} / ${cur.length}` : "0"; $("#ru").disabled = i === 0 || !cur.length; $("#rd").disabled = i === cur.length - 1; $("#rr").disabled = cur.length < 2; $("#rf").disabled = $("#rs").disabled = $("#rp").disabled = !S.sel; $("#rf").classList.toggle("on", !!S.sel?.fav); const p = !!now && now.id === S.sel?.id; $("#rp").classList.toggle("on", p); $("#rp use").setAttribute("href", p ? "#s-stop" : "#s-play"); }
+for (const [id, d] of [["#ru", -1], ["#rd", 1]]) {   // håll inne för att springa genom listan; ljudet hörs när man släpper
+  const b = $(id); let t = 0, ran = false, dn = false; const run = () => { ran = true; step(d, true); t = setTimeout(run, 110); }, end = (ok) => { if (!dn) return; dn = false; clearTimeout(t); if (ran) { if (ok && S.sel) play(S.sel); } else if (ok) step(d); };
+  b.onpointerdown = (e) => { ctx(); dn = true; ran = false; b.setPointerCapture(e.pointerId); stop(); t = setTimeout(run, 380); }; b.onpointerup = () => end(true); b.onpointercancel = b.onlostpointercapture = () => end(false); b.onclick = (e) => { if (!e.detail) step(d); };
+}
+$("#rp").onclick = () => S.sel && toggle(S.sel); $("#rf").onclick = () => { S.sel.fav = !S.sel.fav; put(S.sel); draw(); }; $("#rs").onclick = () => similar(S.sel); $("#rr").onclick = rnd;
+function edge() {
+  const r = document.documentElement, d = document.body.appendChild(Object.assign(document.createElement("div"), { style: "position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)" })), c = getComputedStyle(d); let h = parseFloat(c.paddingRight) || 0, v = parseFloat(c.paddingLeft) || 0; d.remove(); if (r.dataset.test) { h = +r.dataset.test; v = 0; }
+  const kant = h >= 60 && h >= v ? "h" : v >= 60 ? "v" : "", w = innerWidth, side = w > 1100 ? "" : kant || (matchMedia("(pointer:coarse)").matches && w > 700 && w > innerHeight ? "h" : "");
+  if (side) { r.dataset.rand = side; r.style.setProperty("--rw", (kant ? Math.max(h, v) : 76) + "px"); } else delete r.dataset.rand; if (kant && side && innerHeight > 430) r.dataset.kant = ""; else delete r.dataset.kant; $("#rl").hidden = !side; wave(); graph(); rail();
+}
+addEventListener("resize", edge); for (const t of [0, 300, 1200, 3000]) setTimeout(edge, t);   // marginalerna kommer på plats en stund efter starten
+new ResizeObserver(see).observe($("#ls"));
 let tt = 0; function toast(t, undo, ms = 5000) { const x = $("#ts"), b = x.querySelector("button"); x.hidden = false; x.querySelector("span").textContent = t; b.hidden = !undo; b.onclick = () => { x.hidden = true; undo(); }; clearTimeout(tt); tt = setTimeout(() => { x.hidden = true; }, ms); }
 const redraw = () => { graph(); logo(); empty(); wave(); if (S.view === "map") map(); };
 const rz = new ResizeObserver(redraw); rz.observe($("#mid")); rz.observe($("#wv")); new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme:dark)").addEventListener("change", redraw); document.fonts?.ready.then(redraw);
@@ -428,7 +449,7 @@ async function reload(all) {
   if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel();
 }
 window.soundsChanged = () => { if (!busy) reload(); };
-if (H) window.__sounds = { S, add, select, out, overwrite, restore, remove, put, file, reload, pack, nat, DSP, FX, ZIP, saveCols, draw, setE, truncate };
+if (H) window.__sounds = { S, add, select, out, overwrite, restore, remove, put, file, reload, pack, nat, DSP, FX, ZIP, saveCols, draw, setE, truncate, step, edge };
 
 // not, ackord och tonart på ljud från äldre versioner, eller på nytt; det man själv har satt ändras aldrig
 function listen(m, b, all) { const { est, ...t } = DSP.tones(b, m.type, m.kind, m.bpm); Object.assign(m, t, { est, av: 2 }); if (est && (!m.key || m.guess.key)) { m.key = est.key; m.guess.key = true; } else if (!est && m.guess.key) { m.key = ""; m.guess.key = false; } }

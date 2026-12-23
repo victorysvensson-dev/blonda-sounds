@@ -2,6 +2,11 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.9.1
+- iPhone Duo: en remsa i kanten med stora knappar för upp och ned (håll inne för att springa genom listan), plats i listan, play, favorit, liknande och slumpa. Finns både utfälld och hopfälld, och på liggande pekskärm utan remsa som en smal spalt.
+- Osparade ändringar ligger kvar på ljudet när man bläddrar vidare och tillbaka.
+- R på tangentbordet väljer ett slumpat ljud ur listan.
+
 ## 0.9.0
 - Nytt utseende efter BLONDA MASTER och AMALGAMATE: mindre text och knappar, rubrikrader, linjer kant till kant, versionen i prickar och det valda ljudet i accentfärg.
 - EDIT och ENHANCE har rattar i grupper. Dra uppåt eller nedåt (Shift = fint), dubbelklick nollställer, dubbelklick på siffran skriver ett värde, hjulet finjusterar.
