@@ -11,7 +11,7 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", ID: "${{ github.event.workflow_run.id }}", SHA: "${{ github.event.workflow_run.head_sha }}" }
     steps:
       - run: |
-          NYAST=$(gh api "repos/$R/actions/workflows/bygg.yml/runs?branch=main&per_page=1" -q '.workflow_runs[0].id')
+          NYAST=$(gh api "repos/$R/actions/workflows/bygg.yml/runs?branch=main&event=${{ github.event.workflow_run.event }}&per_page=1" -q '.workflow_runs[0].id')
           [ "$NYAST" = "$ID" ] || { echo "en nyare version finns"; exit 0; }
           J=$(gh api "repos/$R/actions/runs/$ID/jobs?filter=latest" -q '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != null) | .id')
           [ -n "$J" ] || exit 0

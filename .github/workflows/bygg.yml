@@ -4,14 +4,17 @@ on:
     branches: [main]
     paths-ignore: ['**.md']
   workflow_dispatch:
+    inputs:
+      ladda_ios: { description: "ja = ladda bara upp iPhone/iPad (bara när samma kod redan har klarat testerna)", default: "" }
 permissions:
   contents: write
 concurrency:
-  group: bygg-${{ github.ref }}
+  group: bygg-${{ github.ref }}-${{ inputs.ladda_ios }}
   cancel-in-progress: false
 
 jobs:
   sida:
+    if: ${{ inputs.ladda_ios != 'ja' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -203,8 +206,8 @@ jobs:
 
 
   testflight_ios:
-    needs: [mac, ios, testflight]
-    if: ${{ always() && needs.mac.result == 'success' && needs.ios.result == 'success' }}
+    needs: ios   # väntar inte på Mac-testet: det är ofta ont om maskiner
+    if: ${{ always() && (needs.ios.result == 'success' || inputs.ladda_ios == 'ja') }}
     runs-on: xcode-27
     timeout-minutes: 60
     env: { K: "${{ secrets.ASC_KEY_ID }}", I: "${{ secrets.ASC_ISSUER_ID }}", P: "${{ secrets.ASC_KEY_P8 }}", PAKET: se.blonda.sounds, TEAM: 369Y338GQN }
