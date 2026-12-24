@@ -125,6 +125,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
                 work { ["ok": true, "moved": try self.lib.use(folder: u)] }
             }
         case "reveal": platform?.reveal(lib.root); replyHandler(nil, nil)
+        case "log": if selfTest { print("LOGG " + str("s")); fflush(stdout) }; replyHandler(nil, nil)
         case "report": onReport?(str("json")); replyHandler(nil, nil)
         default: replyHandler(nil, "unknown \(c)")
         }
