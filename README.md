@@ -2,6 +2,9 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.14.1
+- De levande bilderna är lättare att rita (färre färgbyten per bild) och gamla ritytor släpps direkt.
+
 ## 0.14.0
 - Auto chop: CHOP har fått AUTO, som hittar slagen i en loop, känner igen kick, snare, hihat och percussion, hoppar över dem som låter likadant och väljer det renaste av varje. TO KIT lägger dem på fasta platser: kick 1–2, snare 3–4, hihat 5–8, percussion 9–12.
 - I ett kit: markera en loop och tryck på CHOP LOOP (eller More, Chop selected loop to pads), så hamnar delarna på de tomma paddarna.
