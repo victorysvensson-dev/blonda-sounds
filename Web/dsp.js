@@ -97,6 +97,46 @@ const DSP = (() => {
     }
     return { at: out, f };
   }
+  // AUTO CHOP: hittar slagen, känner igen dem, hoppar över dem som låter likadant och väljer det renaste av varje.
+  // at = egna snitt (0..1) om man har flyttat på dem. Ger alla snitt och de valda delarna, viktigast först, med var de hör hemma på 16 pads.
+  const SLOT = { Kick: [0, 1, 12, 13], Snare: [2, 3, 14, 15], Hat: [4, 5, 6, 7], Perc: [8, 9, 10, 11] };
+  function chop(b, drum = true, at = null, max = 16) {
+    const m = mono(b), n = m.length, ms = SR / 1000, E = Math.round(ms), ne = Math.floor(n / E), env = new Float32Array(ne); let top = 1e-6;
+    for (let i = 0; i < ne; i++) { let v = 0; for (let k = i * E; k < (i + 1) * E; k++) v = Math.max(v, Math.abs(m[k])); env[i] = v; top = Math.max(top, v); }
+    // slagen: var ny energi dyker upp, band för band. Står två nära varandra vinner det starkaste, och slaget börjar där ljudet reser sig
+    const onsets = () => {
+      const N = 512, H = 240, F = Math.floor(n / H), B = 22, re = new Float64Array(N), im = new Float64Array(N), ed = Array.from({ length: B + 1 }, (_, k) => Math.max(1, Math.round(60 * Math.pow(260, k / B) / (SR / N)))), L = new Float32Array(F * B), f = new Float32Array(F);
+      for (let t = 0; t < F; t++) { for (let k = 0; k < N; k++) { const q = t * H + k - 128; re[k] = q >= 0 && q < n ? m[q] / top * (.5 - .5 * Math.cos(2 * Math.PI * k / N)) : 0; im[k] = 0; } fft(re, im); for (let b = 0; b < B; b++) { let v = 0; const z = Math.max(ed[b] + 1, ed[b + 1]); for (let k = ed[b]; k < z; k++) v += re[k] * re[k] + im[k] * im[k]; L[t * B + b] = Math.log10(v / (z - ed[b]) + .02); } }
+      for (let t = 0; t < F; t++) { let v = 0; for (let b = 0; b < B; b++) { const o = Math.max(t > 1 ? L[(t - 2) * B + b] : -1.7, t > 2 ? L[(t - 3) * B + b] : -1.7); v += Math.max(0, L[t * B + b] - o); } f[t] = v / B; }
+      const c = []; for (let t = 0; t < F; t++) { const w = f.slice(Math.max(0, t - 40), t + 40).sort(), md = w[w.length >> 1]; if (f[t] > md * 1.5 + .1 && f[t] >= Math.max(...f.subarray(Math.max(0, t - 5), t + 6))) c.push(t); }
+      const keep = []; for (const t of c.sort((x, y) => f[y] - f[x])) if (keep.every((k) => Math.abs(k - t) > 10)) keep.push(t);
+      const wide = env.map((_, k) => { let v = 0; for (let q = k; q < Math.min(ne, k + 12); q++) v = Math.max(v, env[q]); return v; });   // en djup bas går genom noll mellan svängningarna: det är inte tyst där
+      const pkOf = (a, z) => { let v = 0; for (let q = Math.max(0, a); q < Math.min(ne, z); q++) v = Math.max(v, env[q]); return v; };
+      const l = keep.sort((x, y) => x - y).map((t) => { const e = Math.round(t * H / E), pk = pkOf(e - 6, e + 16), from = Math.max(0, e - 24); let base = 9, lo = Math.min(ne - 1, e + 4); for (let q = from; q <= lo; q++) base = Math.min(base, wide[q]); const th = base + (pk - base) * .15; while (lo > from && wide[lo - 1] > th) lo--; while (lo < e + 14 && env[lo] < th) lo++; return Math.max(0, lo - .7); });
+      const out = []; for (const v of l) { const p = out[out.length - 1]; if (p !== undefined && (v - p < 45 || (v - p < 95 && Math.min(...wide.subarray(Math.round(p) + 4, Math.max(Math.round(p) + 5, Math.round(v) - 2))) > pkOf(Math.round(v), Math.round(v) + 40) * .4))) continue; out.push(v); }   // basen som kommer strax efter klicket hör till samma slag
+      return out.map((v) => Math.round(v * E));
+    };
+    let st = at ? at.map((u) => Math.round(u * n)) : onsets(); if (!at) { st = st.filter((v, i, l) => !i || v - l[i - 1] > 40 * ms); if (!st.length || st[0] > 30 * ms) st.unshift(0); else st[0] = 0; }
+    const N = 4096, hz = SR / N, re = new Float64Array(N), im = new Float64Array(N), power = (from, back, lo, hi) => { for (let k = 0; k < N; k++) { const q = back ? from - 1 - k : from + k; re[k] = q >= lo && q < hi ? m[q] * (.5 + .5 * Math.cos(Math.PI * k / N)) : 0; im[k] = 0; } fft(re, im); const p = new Float64Array(N / 2); for (let k = 1; k < N / 2; k++) p[k] = re[k] * re[k] + im[k] * im[k]; return p; };
+    const P = st.map((a, i) => {
+      const z = st[i + 1] ?? n, len = z - a, e0 = Math.floor(a / E), e1 = Math.max(e0 + 1, Math.floor(z / E)); let pk = 0, pi = e0; for (let k = e0; k < Math.min(e1, e0 + 60, ne); k++) if (env[k] > pk) { pk = env[k]; pi = k; }
+      let end = e1; while (end > pi + 12 && env[end - 1] < pk * .006) end--; let half = pi; while (half < e1 && env[half] > pk * .25) half++;
+      // det nya i slaget är det som avgör vad det är; det som redan lät är bara smuts från slaget innan
+      const pw = power(a, false, a, z), pb = power(a, true, 0, a), nw = pw.map((v, k) => Math.max(0, v - pb[k] * .8)), sum = (p, x, y) => { let v = 1e-12; for (let k = Math.max(1, Math.round(x / hz)); k < Math.min(N / 2, y / hz); k++) v += p[k]; return v; };
+      const was = sum(pw, 20, 20000), all = sum(nw, 20, 20000), low = sum(nw, 20, 160) / all, body = sum(nw, 160, 900) / all, mid = sum(nw, 900, 5000) / all, hi = sum(nw, 5000, 20000) / all, dirt = Math.max(0, 1 - all / was), lv = db20(pk / top) + 10 * Math.log10(all / was), dec = half - pi;
+      const vec = []; for (let k = 0; k < 18; k++) vec.push(Math.max(-42, 10 * Math.log10(sum(pw, 40 * Math.pow(400, k / 18), 40 * Math.pow(400, (k + 1) / 18)) / was)));
+      const type = low > .5 || (lv > -7 && low > .24 && mid + hi < .12) ? "Kick" : hi > .45 && low + body < .25 ? "Hat" : lv > -15 && mid + hi > .22 && body + mid > .28 ? "Snare" : hi + mid * .5 > .6 && low + body < .3 ? "Hat" : "Perc";
+      return { i, a: a / n, b: Math.min(z, Math.max(a + 30 * ms, end * E)) / n, type, vec, lv, dec, low, body, mid, hi, dirt, len: len / ms, q: lv * .5 + Math.min(1, len / (260 * ms)) * 9 - dirt * 20 };
+    }).filter((x) => x.len > 45 && x.lv > (!drum ? -34 : x.type === "Hat" ? -36 : -22) && (!drum || x.dirt < .6));
+    const cuts = st.map((v) => v / n), far = (x, y) => { let s = 0; for (let k = 0; k < 18; k++) s += (x.vec[k] - y.vec[k]) ** 2; return Math.sqrt(s / 18) + Math.abs(x.lv - y.lv) * .12; };
+    if (!drum) {   // toner och slingor: i tidsordning, de tydligaste om de är fler än paddarna
+      const l = P.length > max ? [...P].sort((x, y) => y.lv + Math.min(6, y.len / 60) - x.lv - Math.min(6, x.len / 60)).slice(0, max).sort((x, y) => x.i - y.i) : P; return { cuts, parts: l.map((x, k) => ({ i: x.i, a: x.a, b: x.b, type: "", slot: k, x })), all: P };
+    }
+    const by = {}; for (const x of [...P].sort((x, y) => y.q - x.q)) { const l = by[x.type] ||= []; if (l.length < 4 && l.every((y) => far(x, y) > (x.type === "Hat" ? 4.2 : 4.8))) l.push(x); }
+    const got = [], used = new Set(), order = ["Kick", "Snare", "Hat", "Perc"]; for (let r = 0; r < 4; r++) for (const t of order) { const x = by[t]?.[r]; if (x && got.length < max) got.push(x); }
+    return { cuts, all: P, parts: got.map((x) => { let k = SLOT[x.type].find((v) => !used.has(v)) ?? Array.from({ length: 16 }, (_, v) => v).find((v) => !used.has(v)); used.add(k); return { i: x.i, a: x.a, b: x.b, type: x.type, slot: k, x }; }) };
+  }
+  const db20 = (v) => 20 * Math.log10(Math.max(1e-7, v));
   function tempo(f, dur) {   // f i 200 Hz
     let mean = 0; for (const v of f) mean += v; mean /= f.length || 1;
     let best = 0, bpm = 0;
@@ -299,5 +339,5 @@ const DSP = (() => {
       ["Bass loop Fm 124bpm", pat(124, 2, (o, s) => [2, 6, 10, 13, 18, 22, 26, 29].forEach((i, n) => ton([[43.65, 43.65, 51.9, 65.4][n % 4]], .3, 7)(o, s(i), 1, .22)))]
     ].map(([n, d]) => { const b = new AudioBuffer({ length: d.length, sampleRate: SR, numberOfChannels: 1 }); b.copyToChannel(d, 0); return [n, wav(b)]; });
   }
-  return { tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, mono, like, render, slice, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
+  return { tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, chop, SLOT, mono, like, render, slice, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
 })();
