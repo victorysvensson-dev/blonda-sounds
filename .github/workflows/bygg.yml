@@ -41,7 +41,7 @@ jobs:
           for i in $(seq 1 180); do grep -q SELFTEST-END ut/stdout.txt && break; kill -0 $PID 2>/dev/null || break; sleep 1; done
           sleep 2; screencapture -x ut/mac.png || true; kill $PID 2>/dev/null || true
           sed -n '/SELFTEST-BEGIN/,/SELFTEST-END/p' ut/stdout.txt | sed '1d;$d' > ut/selftest.json; cat ut/selftest.json; [ -s ut/selftest.json ] || tail -40 ut/stdout.txt
-          python3 -c "import json,sys;r=json.load(open('ut/selftest.json'));sys.exit(1 if r['fel'] or len(r['ok'])<30 else 0)"
+          python3 -c "import json,sys;r=json.load(open('ut/selftest.json'));sys.exit(1 if r['fel'] or len(r['ok'])<32 else 0)"
       - name: Paketera
         run: ditto -c -k --sequesterRsrc --keepParent "dd/Build/Products/Release/BLONDA SOUNDS.app" "ut/BLONDA-SOUNDS-mac.zip"
       - name: Resultatet till grenen ci-mac
@@ -85,14 +85,14 @@ jobs:
             done
             sleep 3; T 120 xcrun simctl io $U screenshot ut/$n.png || true
             [ $n = iphone ] && { T 120 xcrun simctl io $U screenshot --display=1 ut/${n}_1.png; T 120 xcrun simctl io $U screenshot --display=3 ut/${n}_3.png; } || true
-            T 60 xcrun simctl terminate $U $B || true; T 240 xcrun simctl launch $U $B || true; sleep 25; T 120 xcrun simctl io $U screenshot ut/${n}_tom.png || true
+            T 60 xcrun simctl terminate $U $B || true; T 240 xcrun simctl launch $U $B || true; sleep 25; X=""; [ $n = iphone ] && X="--display=1"; T 120 xcrun simctl io $U screenshot $X ut/${n}_tom.png || T 120 xcrun simctl io $U screenshot ut/${n}_tom.png || true
             T 120 xcrun simctl shutdown $U || true; cat ut/$n.json
           }
           kor ipad "$(valj 'iPad Pro 13' 'iPad Air 13' 'iPad')"
           kor iphone "$(valj 'iPhone Duo' 'Pro Max' 'iPhone')"
           python3 -c "
           import json,sys
-          sys.exit(any(r['fel'] or len(r['ok'])<30 for r in (json.load(open('ut/%s.json'%n)) for n in ('ipad','iphone'))))"
+          sys.exit(any(r['fel'] or len(r['ok'])<32 for r in (json.load(open('ut/%s.json'%n)) for n in ('ipad','iphone'))))"
       - name: Resultatet till grenen ci-ios
         if: always()
         run: |

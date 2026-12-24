@@ -1,6 +1,6 @@
 {
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.12.2";
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.12.3";
 const S = { all: [], cols: [], kits: [], kit: null, nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
 const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {}, crop: null }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -61,7 +61,7 @@ const about = (m) => [m.type, tone(m), m.bpm && Math.round(m.bpm) + " bpm", len(
 const shut = new Set(); try { (JSON.parse(localStorage.getItem("shut")) || []).forEach((x) => shut.add(x)); } catch {}
 const fold = (s) => { shut.has(s) ? shut.delete(s) : shut.add(s); try { localStorage.setItem("shut", JSON.stringify([...shut])); } catch {} nav(); $(`[data-sec=${s}]`)?.focus(); };
 const sec = (s, k, on, body) => { const z = shut.has(s); return `<h2 class="sc"><button data-sec="${s}" aria-expanded="${!z}" class="${z && on ? "has" : ""}"><span>${s}</span><i>${z ? k : ""}</i>${ic("down")}</button></h2><div class="sb${z ? " z" : ""}">${body}</div>`; };
-let cur = [];
+let cur = []; const EMP = $("#em p").textContent;
 function draw() { nav(); rows(); }
 function nav() {
   const c = {}; S.all.forEach((m) => { c[m.type] = (c[m.type] || 0) + 1; });
@@ -72,7 +72,7 @@ function nav() {
 }
 function rows() {
   cur = list(); const has = S.all.length > 0;
-  $("#em").hidden = has; $("#fl").hidden = !has; $("#ls").hidden = !has || S.view !== "list"; $("#map").hidden = $("#mt").hidden = !has || S.view !== "map";
+  $("#em").hidden = has; $("#em h1").textContent = S.wait ? "Getting your sounds" : "Your sounds go here"; $("#em p").textContent = S.wait ? "Your library is being opened" + (S.wait > 0 ? ` from iCloud, ${S.wait} left.` : ".") + " The first time can take a while." : EMP; $("#em .bs").hidden = !!S.wait; $("#fl").hidden = !has; $("#ls").hidden = !has || S.view !== "list"; $("#map").hidden = $("#mt").hidden = !has || S.view !== "map";
   $("#fo").hidden = S.nav[0] !== "c"; $("#sim").hidden = !S.sim; if (S.sim) $("#sim b").textContent = S.sim.name;
   $$("[data-kind]").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.kind)); $$("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
   const so = $("#so").value, h = (k, t, c = "") => `<button class="${c}${so === k ? " on" : ""}" data-so="${k}">${t}</button>`;
@@ -466,16 +466,18 @@ let tt = 0; function toast(t, undo, ms = 5000) { const x = $("#ts"), b = x.query
 const redraw = () => { graph(); logo(); empty(); wave(); if (S.view === "map") map(); };
 const rz = new ResizeObserver(redraw); rz.observe($("#mid")); rz.observe($("#wv")); new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme:dark)").addEventListener("change", redraw); document.fonts?.ready.then(redraw);
 window.claude?.hot?.snapshot(() => ({ nav: S.nav, view: S.view, kind: S.kind, q: $("#q").value, sel: S.sel?.id, tab: S.tab, e: S.e, cuts: S.cuts }));
-const boot = async (d = {}) => { draw(); logo(); await open; if (H) { document.documentElement.classList.add("app"); if (navigator.maxTouchPoints > 0) document.documentElement.classList.add("touch"); $("meta[name=viewport]").content += ",maximum-scale=1"; APP = await nat("info"); $("#ver").textContent = APP.version; logo(); await reload(true); } if (db) try { const l = await tx(["meta"], "readonly", (t) => t.objectStore("meta").getAll()); S.cols = l.find((m) => m.id === "_cols")?.cols || []; S.kits = (l.find((m) => m.id === "_kits")?.kits || []).map((k) => kits.tidy(k)).filter(Boolean); S.all = [...l.filter((m) => m.id[0] !== "_"), ...S.all]; } catch {} S.nav = d.nav || "all"; S.view = d.view || "list"; S.kind = d.kind || ""; $("#q").value = d.q || ""; S.tab = d.tab || ""; draw(); const m = S.all.find((x) => x.id === d.sel); if (m) { await select(m); if (d.e) setE({ ...NEW(), ...d.e }); if (d.cuts?.length) S.cuts = d.cuts; panel(); wave(); } upgrade(); };
+const boot = async (d = {}) => { draw(); logo(); await open; if (H) { document.documentElement.classList.add("app"); if (navigator.maxTouchPoints > 0) document.documentElement.classList.add("touch"); $("meta[name=viewport]").content += ",maximum-scale=1"; S.wait = -1; draw(); nat("info", { quick: true }).then((i) => { $("#ver").textContent = i.version; logo(); }); APP = await nat("info"); await reload(true); if (S.wait < 0) { S.wait = 0; draw(); } if (APP.lost) toast("Your folder could not be opened. Choose it again under Library.", null, 15000); } if (db) try { const l = await tx(["meta"], "readonly", (t) => t.objectStore("meta").getAll()); S.cols = l.find((m) => m.id === "_cols")?.cols || []; S.kits = (l.find((m) => m.id === "_kits")?.kits || []).map((k) => kits.tidy(k)).filter(Boolean); S.all = [...l.filter((m) => m.id[0] !== "_"), ...S.all]; } catch {} S.nav = d.nav || "all"; S.view = d.view || "list"; S.kind = d.kind || ""; $("#q").value = d.q || ""; S.tab = d.tab || ""; draw(); const m = S.all.find((x) => x.id === d.sel); if (m) { await select(m); if (d.e) setE({ ...NEW(), ...d.e }); if (d.cuts?.length) S.cuts = d.cuts; panel(); wave(); } upgrade(); };
 // läser om biblioteket från disken: vid start, vid byte av mapp och när en annan maskin har ändrat något
 // Sparas något medan mappen läses är läsningen redan gammal och får inte skriva över det nya: då läses den om.
 async function fresh() { for (let i = 0; i < 60; i++) { if (!wn) { const k = wr, r = await nat("index"); if (k === wr && !wn) return r; } await new Promise((r) => setTimeout(r, 80)); } return null; }
 async function reload(all) {
-  const r = await fresh(); if (!r) return; const l = JSON.parse(r.sounds), at = new Map(S.all.map((m) => [m.id, m])); S.cols = JSON.parse(r.cols); S.kits = JSON.parse(r.kits || "[]").map((k) => kits.tidy(k)).filter(Boolean); let again = null;
+  const r = await fresh(); if (!r) return; S.wait = r.waiting || 0; const l = JSON.parse(r.sounds), at = new Map(S.all.map((m) => [m.id, m])); S.cols = JSON.parse(r.cols); S.kits = JSON.parse(r.kits || "[]").map((k) => kits.tidy(k)).filter(Boolean); let again = null;
   S.all = l.filter((m) => Array.isArray(m.vec) && m.name).map((m) => { const h = all ? null : at.get(m.id); if (!h) return m; if ((h.v || 0) !== (m.v || 0)) { cache.delete(m.id); if (S.sel === h) again = h; } for (const k of Object.keys(h)) if (!(k in m)) delete h[k]; return Object.assign(h, m); });
-  if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel();
+  if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel(); syncing();
 }
-window.soundsChanged = () => { if (!busy) reload(); };
+// ljuden kommer efter hand när mappen ligger i iCloud
+function syncing() { const x = $("#ts"), t = x.querySelector("span"), mine = t.textContent.startsWith("Getting sounds"); if (S.wait > 0 && S.all.length && (x.hidden || mine)) toast(`Getting sounds from iCloud, ${S.wait} left`, null, 20000); else if (!S.wait && mine) x.hidden = true; }
+let late = 0; window.soundsChanged = () => { clearTimeout(late); if (busy) { late = setTimeout(soundsChanged, 400); return; } reload(); };   // mitt i något: strax efter i stället, aldrig glömt
 if (H) window.__sounds = { S, add, select, out, overwrite, restore, remove, put, file, reload, pack, nat, DSP, FX, ZIP, saveCols, draw, setE, truncate, step, edge, kits, REC: rec, heard, ctx };
 
 // not, ackord och tonart på ljud från äldre versioner, eller på nytt; det man själv har satt ändras aldrig
@@ -483,6 +485,7 @@ function listen(m, b, all) { const { est, ...t } = DSP.tones(b, m.type, m.kind, 
 const relisten = async () => { const l = S.all.filter((m) => m.av !== 2); for (const m of l) { try { listen(m, await buffer(m)); await put(m); } catch {} await new Promise((r) => setTimeout(r, 5)); } if (l.length) { draw(); if (!isEd()) panel(); } };
 // ljud som lades in i V0.1 får den täta vågformen i efterhand
 const upgrade = async () => { const l = S.all.filter((m) => !m.hi); for (const m of l) { try { Object.assign(m, DSP.outline(await buffer(m))); delete m.pk; await put(m); } catch {} } if (l.length) draw(); await relisten(); };
-if (H) nat("info").then((i) => { if (i.selftest) document.head.append(Object.assign(document.createElement("script"), { src: "selftest.js" })); });
+if (H) nat("info", { quick: true }).then((i) => { if (i.selftest) document.head.append(Object.assign(document.createElement("script"), { src: "selftest.js" })); });
 window.claude?.hot?.ready ? claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+window.__up = true;
 }

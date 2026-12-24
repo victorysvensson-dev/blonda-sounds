@@ -22,6 +22,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
     private var uploads: [String: Data] = [:]
     private let pages = Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true).standardizedFileURL
     private var live = Set<ObjectIdentifier>()
+    private let reading = DispatchQueue(label: "se.blonda.sounds.reading", qos: .userInitiated, attributes: .concurrent)
     private let temp = FileManager.default.temporaryDirectory.appendingPathComponent("out", isDirectory: true)
 
     func configuration() -> WKWebViewConfiguration {
@@ -38,7 +39,8 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         web = w; w.navigationDelegate = self; w.isInspectable = true
         try? FileManager.default.removeItem(at: temp)
         lib.onChange = { [weak self] in self?.js("window.soundsChanged&&soundsChanged()") }
-        lib.q.async { self.lib.load(); DispatchQueue.main.async { w.load(URLRequest(url: URL(string: "sounds://app/index.html")!)) } }
+        lib.q.async { self.lib.open() }   // sidan väntar aldrig på biblioteket: det kan ligga i iCloud och behöva hämtas
+        w.load(URLRequest(url: URL(string: "sounds://app/index.html")!))
     }
     func js(_ s: String) { web?.evaluateJavaScript(s, completionHandler: nil) }
 
@@ -61,9 +63,11 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         if path.hasPrefix("/__lib/") || path.hasPrefix("/__orig/") {
             let sid = url.lastPathComponent, orig = path.hasPrefix("/__orig/")
             lib.q.async {
-                let u = orig ? self.lib.originalURL(sid) : self.lib.url(sid), d = u.flatMap { try? self.lib.read($0) }
-                let ext = (orig ? u?.deletingPathExtension().pathExtension : u?.pathExtension) ?? "wav"
-                DispatchQueue.main.async { answer(d, ext.lowercased()) }
+                let u = orig ? self.lib.originalURL(sid) : self.lib.url(sid)
+                self.reading.async {   // kan vänta på iCloud: får inte stoppa resten av biblioteket
+                    let d = u.flatMap { try? self.lib.read($0) }, ext = (orig ? u?.deletingPathExtension().pathExtension : u?.pathExtension) ?? "wav"
+                    DispatchQueue.main.async { answer(d, ext.lowercased()) }
+                }
             }
             return
         }
@@ -85,9 +89,12 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         switch c {
         case "info":
             let i = Bundle.main.infoDictionary ?? [:]
-            replyHandler(["platform": platform?.name ?? "", "version": i["CFBundleShortVersionString"] ?? "", "build": i["CFBundleVersion"] ?? "", "folder": folderText(), "icloud": lib.inCloud, "standard": lib.isDefault, "selftest": selfTest], nil)
+            let name = platform?.name ?? ""
+            if m["quick"] as? Bool == true { return replyHandler(["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "selftest": selfTest], nil) }
+            work { ["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "build": i["CFBundleVersion"] ?? "", "folder": self.folderText(name), "icloud": self.lib.inCloud, "standard": self.lib.isDefault, "lost": self.lib.lost, "selftest": self.selfTest] as [String: Any] }
+        case "pretend": work { self.lib.pretendCloud(); return nil }
         case "index":
-            work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["sounds": try j(Array(self.lib.sounds.values)), "kits": try j(Array(self.lib.kits.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
+            work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["waiting": self.lib.waitingFor.count, "sounds": try j(Array(self.lib.sounds.values)), "kits": try j(Array(self.lib.kits.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
         case "chunk":   // en bit av en fil som är på väg in: base64
             guard let d = Data(base64Encoded: str("d")) else { return replyHandler(nil, "bad data") }
             uploads[str("t"), default: Data()].append(d); replyHandler(nil, nil)
@@ -127,14 +134,14 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         let dir = temp.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = dir.appendingPathComponent(Host.clean(name)); try d.write(to: f); return f
     }
-    private func folderText() -> String {
+    private func folderText(_ name: String) -> String {
         let p = lib.root.path
         if let r = p.range(of: "/com~apple~CloudDocs/") { return "iCloud Drive/" + p[r.upperBound...] }
         #if os(macOS)
         if let r = p.range(of: "/Music/") { return "Music/" + p[r.upperBound...] }
         return p
         #else
-        return lib.isDefault ? "Files, On My \(platform?.name == "ipad" ? "iPad" : "iPhone"), BLONDA SOUNDS" : lib.root.lastPathComponent
+        return lib.isDefault ? "Files, On My \(name == "ipad" ? "iPad" : "iPhone"), BLONDA SOUNDS" : lib.root.lastPathComponent
         #endif
     }
 }

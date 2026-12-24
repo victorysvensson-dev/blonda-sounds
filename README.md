@@ -2,6 +2,10 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.12.3
+- Rättat: appen kunde vara helt tom länge på iPhone och iPad när biblioteket låg i iCloud. Sidan väntade på att alla filer skulle hämtas, en i taget. Nu syns appen direkt, ljuden kommer efter hand (åtta i taget) och appen minns biblioteket till nästa start.
+- Att spela ett ljud som inte har hämtats än stoppar inte längre resten av biblioteket.
+
 ## 0.12.2
 - Rättat: en pad kunde bli tyst om man tryckte precis när biblioteket lästes om (t.ex. när iCloud hade ändrat något).
 

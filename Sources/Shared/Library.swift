@@ -36,10 +36,18 @@ final class Library: NSObject, NSFilePresenter {
         if ProcessInfo.processInfo.arguments.contains("-selftest") {
             root = FileManager.default.temporaryDirectory.appendingPathComponent("selftest library", isDirectory: true)
             try? fm.removeItem(at: root)
-        } else if let u = Library.saved() { root = u; scoped = u.startAccessingSecurityScopedResource() }
-        prepare()
-        NSFileCoordinator.addFilePresenter(self)
+        }
     }
+    /// Körs en gång på bibliotekets kö. Aldrig på huvudtråden: att öppna en mapp i iCloud kan ta tid, och då ska appen redan synas.
+    func open() {
+        if !testing {
+            if let u = Library.saved() { root = u; scoped = u.startAccessingSecurityScopedResource() }
+            else { lost = !isDefault }
+        }
+        prepare(); NSFileCoordinator.addFilePresenter(self); load()
+    }
+    private let testing = ProcessInfo.processInfo.arguments.contains("-selftest")
+    private(set) var lost = false   // den valda mappen gick inte att öppna
     private static func saved() -> URL? {
         guard let d = UserDefaults.standard.data(forKey: key) else { return nil }
         var stale = false
@@ -78,9 +86,12 @@ final class Library: NSObject, NSFilePresenter {
             NSFileCoordinator.removeFilePresenter(self)
             root = target; prepare(); load()
             var n = 0
-            for (_, c) in oldCols { if let id = c["id"] as? String, collections[id] == nil { try writeJSON(c, dir("collections").appendingPathComponent(id + ".json")); collections[id] = c } }
-            for (id, k) in oldKits { if let have = kits[id], num(have["u"]) >= num(k["u"]) { continue }; try setKit(k) }
+            // det som finns i mappen men inte har hunnit hämtas från molnet än räknas som att det finns
+            let there = { (d: String, id: String) in self.waitingFor.contains(self.dir(d).appendingPathComponent(id + ".json").path) }
+            for (_, c) in oldCols { if let id = c["id"] as? String, collections[id] == nil, !there("collections", id) { try writeJSON(c, dir("collections").appendingPathComponent(id + ".json")); collections[id] = c } }
+            for (id, k) in oldKits { if there("kits", id) { continue }; if let have = kits[id], num(have["u"]) >= num(k["u"]) { continue }; try setKit(k) }
             for (id, m) in old {
+                if there("sounds", id) { continue }
                 if let have = sounds[id], num(have["u"]) >= num(m["u"]) { continue }
                 guard let rel = m["file"] as? String else { continue }
                 let data = try read(oldRoot.appendingPathComponent(rel))
@@ -90,12 +101,12 @@ final class Library: NSObject, NSFilePresenter {
             }
             // bokmärket görs för mappen man valde (det är den man gett tillgång till); en undermapp får ett eget
             Library.remember(target)
-            scoped = ok
+            scoped = ok; lost = false
             if oldScoped { oldRoot.stopAccessingSecurityScopedResource() }
             NSFileCoordinator.addFilePresenter(self)
             return n
         } catch {
-            root = oldRoot; sounds = old; collections = oldCols; kits = oldKits
+            root = oldRoot; recalled = ""; sounds = old; collections = oldCols; kits = oldKits
             NSFileCoordinator.addFilePresenter(self)
             if ok { picked.stopAccessingSecurityScopedResource() }
             throw error
@@ -133,17 +144,72 @@ final class Library: NSObject, NSFilePresenter {
         var out: [String: [String: Any]] = [:]
         for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] {
             let n = u.lastPathComponent
-            if n.hasPrefix("."), n.hasSuffix(".icloud") {   // ligger bara i molnet än: be om den, den kommer med nästa läsning
-                try? fm.startDownloadingUbiquitousItem(at: d.appendingPathComponent(String(n.dropFirst().dropLast(7)))); continue
-            }
-            guard n.hasSuffix(".json"), let raw = try? Data(contentsOf: u), let o = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any], let id = o["id"] as? String, Library.good(id) else { continue }
+            let hidden = n.hasPrefix(".") && n.hasSuffix(".icloud"), f = hidden ? d.appendingPathComponent(String(n.dropFirst().dropLast(7))) : u
+            guard f.pathExtension == "json" else { continue }
+            let time = Library.changed(u); var o: [String: Any]?
+            if let k = known[f.path], !hidden, k.time == time { o = k.o }
+            else if hidden || away(u) { fetch(f); o = known[f.path]?.o }   // ligger bara i molnet än: hämtas vid sidan av, under tiden gäller det vi läste sist
+            else if let raw = try? Data(contentsOf: u) { o = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]; if let o { known[f.path] = (time, o); dirty = true } }
+            guard let o, let id = o["id"] as? String, Library.good(id) else { continue }
             // iCloud kan göra en kopia ("<id> 2.json") om två maskiner sparat samtidigt: den senast ändrade gäller
             if let have = out[id], num(have["u"]) >= num(o["u"]) { continue }
             out[id] = o
         }
         return out
     }
-    func load() { sounds = scan(dir("sounds")); collections = scan(dir("collections")); kits = scan(dir("kits")) }
+    func load() {
+        recall(); sounds = scan(dir("sounds")); collections = scan(dir("collections")); kits = scan(dir("kits")); keep()
+    }
+
+    // MARK: filer som bara finns i iCloud. Att läsa en sådan fil väntar på nätet, så det får aldrig ske på bibliotekets kö.
+    private var known: [String: (time: Double, o: [String: Any])] = [:], dirty = false, recalled = "", later: [String: Date] = [:]
+    private(set) var waitingFor = Set<String>()
+    private var tell: DispatchWorkItem?, misses = 0
+    private let net: OperationQueue = { let o = OperationQueue(); o.maxConcurrentOperationCount = 8; o.qualityOfService = .userInitiated; return o }()
+    private var pretend = false   // självtestet: låtsas att allt ligger i molnet
+    private static func changed(_ u: URL) -> Double { var s = stat(); return lstat(u.path, &s) == 0 ? Double(s.st_mtimespec.tv_sec) + Double(s.st_mtimespec.tv_nsec) / 1e9 : 0 }
+    private func away(_ u: URL) -> Bool {
+        if pretend { return true }
+        var s = stat(); if lstat(u.path, &s) == 0, s.st_flags & 0x4000_0000 != 0 { return true }   // SF_DATALESS
+        return (try? u.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus == .notDownloaded
+    }
+    private func fetch(_ u: URL) {
+        if let t = later[u.path], t > Date() { return }
+        guard waitingFor.insert(u.path).inserted else { return }
+        let home = root, slow = pretend
+        net.addOperation {
+            if slow { Thread.sleep(forTimeInterval: 0.4) }
+            let d = try? self.read(u), o = d.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }, time = Library.changed(u)
+            self.q.async {
+                guard self.root == home else { return }
+                self.waitingFor.remove(u.path)
+                if let o { self.known[u.path] = (time, o); self.dirty = true } else { self.misses += 1; self.later[u.path] = Date().addingTimeInterval(14) }   // utan nät: inte om och om igen
+                if self.waitingFor.isEmpty {
+                    self.tell?.cancel(); self.tell = nil; self.pretend = false
+                    if self.misses > 0 { self.misses = 0; self.rescanSoon(15) }   // t.ex. utan nät: försök igen
+                    self.load(); DispatchQueue.main.async { self.onChange?() }
+                } else if self.tell == nil {   // visa det som kommit, med jämna mellanrum
+                    let w = DispatchWorkItem { self.tell = nil; self.load(); DispatchQueue.main.async { self.onChange?() } }
+                    self.tell = w; self.q.asyncAfter(deadline: .now() + 1.5, execute: w)
+                }
+            }
+        }
+    }
+    func pretendCloud() { guard testing else { return }; known = [:]; sounds = [:]; collections = [:]; kits = [:]; pretend = true; load() }
+    /// Det vi läste sist, sparat på enheten, så att biblioteket syns direkt nästa gång.
+    private var memory: URL { fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(testing ? "library-test.json" : "library.json") }
+    private func recall() {
+        guard recalled != root.path else { return }
+        recalled = root.path; known = [:]; waitingFor = []; misses = 0; later = [:]
+        guard !testing, let d = try? Data(contentsOf: memory), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], j["root"] as? String == root.path, let l = j["files"] as? [String: [String: Any]] else { return }
+        for (p, x) in l { if let o = x["o"] as? [String: Any] { known[root.path + p] = (num(x["t"]), o) } }
+    }
+    private func keep() {
+        guard dirty, waitingFor.isEmpty else { return }; dirty = false
+        var l: [String: Any] = [:]
+        for (p, k) in known where p.hasPrefix(root.path) { l[String(p.dropFirst(root.path.count))] = ["t": k.time, "o": k.o] as [String: Any] }
+        if let d = try? JSONSerialization.data(withJSONObject: ["root": root.path, "files": l] as [String: Any]) { try? d.write(to: memory, options: .atomic) }
+    }
     static func good(_ id: String) -> Bool { !id.isEmpty && id.count < 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
 
     // MARK: ljuden
