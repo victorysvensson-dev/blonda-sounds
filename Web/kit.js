@@ -16,8 +16,9 @@ function KITS(X) {
   const cell = (i) => P.querySelector(`[data-p="${i}"]`), off = (i, t = .008) => { const v = live.get(i); if (!v) return; live.delete(i); v.g.gain.cancelScheduledValues(v.c.currentTime); v.g.gain.setTargetAtTime(0, v.c.currentTime, t); v.s.stop(v.c.currentTime + t * 8); cell(i)?.classList.remove("hit"); }, hush = () => [...live.keys()].forEach((i) => off(i));
   const down = new Set();
   async function hit(i) {
-    const p = now()?.pads[i]; if (!p) return; const c = X.ctx(); X.stop(); down.add(i); if (p.mode === "loop" && live.has(i)) return off(i);
-    const b = await load(p); if (!b || now()?.pads[i] !== p || (p.mode === "hold" && !down.has(i))) return;
+    let p = now()?.pads[i]; if (!p) return; const c = X.ctx(), id = S.kit, snd0 = p.s; X.stop(); down.add(i); if (p.mode === "loop" && live.has(i)) return off(i);
+    const b = await load(p); p = now()?.pads[i];   // en omläsning av biblioteket kan ha bytt ut kitet mot en ny kopia: samma ljud på samma pad ska ändå spela
+    if (!b || S.kit !== id || p?.s !== snd0 || (p.mode === "hold" && !down.has(i))) return;
     for (const j of [...live.keys()]) if (j === i || (p.choke && now().pads[j]?.choke === p.choke)) off(j, .003);
     const s = c.createBufferSource(), g = c.createGain(), n = c.createStereoPanner(); s.buffer = b; s.loop = p.mode === "loop"; s.playbackRate.value = Math.pow(2, p.pit / 12); g.gain.value = Math.pow(10, p.vol / 20); n.pan.value = p.pan / 100; s.connect(g).connect(n).connect(c.destination); s.start();
     const v = { s, g, n, c }; live.set(i, v); cell(i)?.classList.add("hit"); s.onended = () => { if (live.get(i) === v) { live.delete(i); cell(i)?.classList.remove("hit"); } };

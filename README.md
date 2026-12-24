@@ -2,6 +2,9 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.12.2
+- Rättat: en pad kunde bli tyst om man tryckte precis när biblioteket lästes om (t.ex. när iCloud hade ändrat något).
+
 ## 0.12.1
 - Ny ikon: vita staplar på svart med en gul, samma familj som SEQ.3, MASTER och AMALGAMATE.
 

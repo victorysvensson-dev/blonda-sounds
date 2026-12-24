@@ -16,6 +16,6 @@ s=subprocess.Popen(['python3','-m','http.server','8128','-d','Web'],stdout=-3,st
 with sync_playwright() as p:
     b=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'])
     for plat in('mac','ipad'):
-        g=b.new_page(viewport={'width':1280,'height':800},color_scheme='dark');e=[];g.on('pageerror',lambda x:e.append(str(x)));g.add_init_script(MOCK.replace('PLAT',repr(plat)).replace('SELF','true'));g.goto('http://localhost:8128/index.html');g.wait_for_function('window.__rep',timeout=90000);print(plat,g.evaluate('__rep'));R=json.loads(g.evaluate('__rep'));fel+=len(R['fel'])+len(e)+(len(R['ok'])<29);print(e)
+        g=b.new_page(viewport={'width':1280,'height':800},color_scheme='dark');e=[];g.on('pageerror',lambda x:e.append(str(x)));g.add_init_script(MOCK.replace('PLAT',repr(plat)).replace('SELF','true'));g.goto('http://localhost:8128/index.html');g.wait_for_function('window.__rep',timeout=90000);print(plat,g.evaluate('__rep'));R=json.loads(g.evaluate('__rep'));fel+=len(R['fel'])+len(e)+(len(R['ok'])<30);print(e)
     b.close()
 s.kill();sys.exit(1 if fel else 0)
