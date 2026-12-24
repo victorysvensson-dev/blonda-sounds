@@ -2,6 +2,11 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.13.0
+- Levande bilder för alla 13 effekter i ENHANCE. De ritas ur ljudet precis före och precis efter effekten, på den plats som hörs: kompressorns kurva och nerdragning, anslaget i PUNCH, övertonerna från SATURATOR, det som CLIPPER och LIMITER tar, rummet som lyser upp, bandet som rullar, stereobredd per frekvens. Mätare för in, ut och nerdragning.
+- Kits: att nudda en tom pad markerar den bara. Ljud läggs dit med Add sound, med Assign eller genom att dra dit det. Edit i kits stänger också med samma knapp.
+- Utfälld iPhone Duo på bredden: det öppna ljudet får hela ytan i stället för att listan kläms ihop till en rand. Pilen till vänster går tillbaka till listan.
+
 ## 0.12.3
 - Rättat: appen kunde vara helt tom länge på iPhone och iPad när biblioteket låg i iCloud. Sidan väntade på att alla filer skulle hämtas, en i taget. Nu syns appen direkt, ljuden kommer efter hand (åtta i taget) och appen minns biblioteket till nästa start.
 - Att spela ett ljud som inte har hämtats än stoppar inte längre resten av biblioteket.

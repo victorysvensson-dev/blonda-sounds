@@ -7,6 +7,7 @@ Victorys eget ljudbibliotek och ljudeditor ("som en egen Splice"), för Mac, iPa
 - `Sources/Mac` drar ut riktiga filer (NSDraggingSession). `Sources/iOS` använder UIDragInteraction. Att dra ut ljud är en av de viktigaste funktionerna för Victory.
 - Ljudkärnan (`Core/sounds_fx.cpp`) bygger på BLONDA MASTER och BLONDA motor, som ändras i sina egna repon. Bygg om `Web/fx-core.js` med `tools/bygg-karna.sh`.
 - Utseendet följer BLONDA MASTER (`ui/style.css` i blonda-master): 52 px huvud, 40 px rubrikrader, 24 px knappar (30 px på pekskärm), små versaler, rattar i grupper, linjer kant till kant, inga kort. Ändra inte till större knappar, reglage eller rundade kort.
+- `Web/viz.js` = de levande bilderna i ENHANCE. De får bara visa verkligt ljud: `FX.tap` ger ljudet före och efter vald modul. En ny modul behöver en egen bild i `V`.
 - `Web/kit.js` = kits (16 pads, `_Library/kits/<id>.json`, pekar på ljudens id), `Web/rec.js` + `Sources/Shared/Recorder.swift` = inspelning. Båda får sina beroenden från `app.js`.
 - Vågformer ritas aldrig som prickar. Inga emojis. Versionen står i `VERSION` och visas uppe till vänster.
 - Appen har inget med hans TP-7- eller packs-mappar att göra: den innehåller bara det han själv lägger in.

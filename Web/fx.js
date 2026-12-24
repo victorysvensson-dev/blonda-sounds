@@ -49,13 +49,23 @@ const FX = (() => {
         const put = (p, s) => { const m = mem(); m.fill(0, p >> 2, (p >> 2) + n); m.set(s, p >> 2); }; put(a, q.l); put(b, q.r || q.l);
         const stat = () => { const r = new Float64Array(x.memory.buffer, x.fx_res(), 2); return { sp: Array.from(new Float32Array(x.memory.buffer, x.fx_snitt(), x.fx_band())), lufs: r[0], peak: r[1] }; };
         const pass = (ids) => { x.fx_start(); ids.filter(on).forEach((k, s) => { const w = f[k].p, m = new Array(16).fill(0); q.d[T[k]].forEach((z, i) => { m[i] = z; }); (I[k] || w.map((_, i) => i)).forEach((i, j) => { m[i] = w[j]; }); par(m); x.fx_plugg(s, T[k]); }); x.fx_kor(a, b, n, c, d); };
-        x.fx_start(); x.fx_kor(a, b, body, c, d); const before = stat(); let quiet = true;
-        if (on("noise") && v("noise")[0] > 0) quiet = !!x.fx_brus(a, b, body, v("noise")[0] / 100);
-        if (on("punch")) x.fx_punch(a, b, body, v("punch")[0] / 100, v("punch")[1] / 100);
-        const one = ["reso", "eq", "ess", "comp", "multi", "warm", "width"]; if (one.some(on)) { pass(one); mem().copyWithin(a >> 2, c >> 2, (c >> 2) + n); mem().copyWithin(b >> 2, d >> 2, (d >> 2) + n); }
-        if (on("tape")) { const w = v("tape").map((z) => z / 100); par([0, w[0], w[1], w[2], w[3]]); x.fx_band_sliten(a, b, n, q.bpm); }
-        { const m = mem(), fi = Math.min(body, Math.round(q.fi * FS)), fo = Math.min(body, Math.round(q.fo * FS)); for (const p of [a >> 2, b >> 2]) { for (let i = 0; i < fi; i++) m[p + i] *= i / fi; for (let i = 0; i < fo; i++) m[p + body - 1 - i] *= i / fo; m.fill(0, p + body, p + n); } }
-        if (on("room")) { const w = v("room").map((z) => z / 100); par([w[1], w[2], w[3], w[4], w[0]]); x.fx_rum(a, b, n); if (q.loop) { const m = mem(); for (const p of [a >> 2, b >> 2]) { for (let i = body; i < n; i++) m[p + i % body] += m[p + i]; m.fill(0, p + body, p + n); } } }
+        let quiet = true; const back = () => { mem().copyWithin(a >> 2, c >> 2, (c >> 2) + n); mem().copyWithin(b >> 2, d >> 2, (d >> 2) + n); };
+        // leden i kedjan, i ordning
+        const st = {
+          noise: () => { if (on("noise") && v("noise")[0] > 0) quiet = !!x.fx_brus(a, b, body, v("noise")[0] / 100); },
+          punch: () => { if (on("punch")) x.fx_punch(a, b, body, v("punch")[0] / 100, v("punch")[1] / 100); },
+          one: (l) => { if (l.some(on)) { pass(l); back(); } },
+          tape: () => { if (on("tape")) { const w = v("tape").map((z) => z / 100); par([0, w[0], w[1], w[2], w[3]]); x.fx_band_sliten(a, b, n, q.bpm); } },
+          fade: () => { const m = mem(), fi = Math.min(body, Math.round(q.fi * FS)), fo = Math.min(body, Math.round(q.fo * FS)); for (const p of [a >> 2, b >> 2]) { for (let i = 0; i < fi; i++) m[p + i] *= i / fi; for (let i = 0; i < fo; i++) m[p + body - 1 - i] *= i / fo; m.fill(0, p + body, p + n); } },
+          room: () => { if (on("room")) { const w = v("room").map((z) => z / 100); par([w[1], w[2], w[3], w[4], w[0]]); x.fx_rum(a, b, n); if (q.loop) { const m = mem(); for (const p of [a >> 2, b >> 2]) { for (let i = body; i < n; i++) m[p + i % body] += m[p + i]; m.fill(0, p + body, p + n); } } } } };
+        const one = ["reso", "eq", "ess", "comp", "multi", "warm", "width"];
+        if (q.tap) {   // ljudet precis före och precis efter en modul, till de levande bilderna
+          const O = ["noise", "punch", ...one, "tape", "room", "clip", "limit"], k = O.indexOf(q.tap), len = q.loop ? body : n, snap = () => { const m = mem(); return [m.slice(a >> 2, (a >> 2) + len), q.r || k > O.indexOf("width") || q.tap === "width" || on("room") ? m.slice(b >> 2, (b >> 2) + len) : null]; };
+          if (k > 0) st.noise(); if (k > 1) st.punch(); st.one(one.filter((z) => O.indexOf(z) < k)); if (k > O.indexOf("tape")) st.tape(); if (k >= O.indexOf("room")) st.fade(); if (k > O.indexOf("room")) st.room(); if (q.tap === "limit") st.one(["clip"]);
+          const i = snap(); st[q.tap] ? st[q.tap]() : st.one([q.tap]); const o = snap(); for (const p of [a, b, c, d]) x.fx_free(p); return postMessage({ id: q.id, tap: q.tap, i, o }, [...i, ...o].filter(Boolean).map((z) => z.buffer));
+        }
+        x.fx_start(); x.fx_kor(a, b, body, c, d); const before = stat();
+        st.noise(); st.punch(); st.one(one); st.tape(); st.fade(); st.room();
         pass(["clip", "limit"]); const after = stat(), m = mem(); let len = q.loop ? body : n, pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(m[(c >> 2) + i]), Math.abs(m[(d >> 2) + i])); if (!q.loop) while (len > body && Math.abs(m[(c >> 2) + len - 1]) < pk * 7e-4 && Math.abs(m[(d >> 2) + len - 1]) < pk * 7e-4) len--;
         const l = m.slice(c >> 2, (c >> 2) + len), r = m.slice(d >> 2, (d >> 2) + len); if (len > body) for (let i = 0, z = Math.min(2400, len - body); i < z; i++) { l[len - 1 - i] *= i / z; r[len - 1 - i] *= i / z; }
         let mono = !q.r; for (let i = 0; mono && i < len; i += 7) if (Math.abs(l[i] - r[i]) > 1e-6) mono = false;
@@ -66,9 +76,12 @@ const FX = (() => {
   let w = null, cur = null, next = null, nid = 0; const T = {}, I = {}; M.forEach((m) => { if (m.t) { T[m.id] = m.t; if (m.i) I[m.id] = m.i; } });
   // standardvärden för de rattar i kärnan som inte visas
   const D = { 1: [10, 100, 0, 250, 0, 1, 1000, 0, 1, 4000, 0, 1, 8000, 0, 0], 2: [-12, 2, 10, 150, 6, 0, 100, 20], 3: [100, 20], 4: [0, -1, 100], 5: [0, -.3, 50], 6: [150, 3000, 0, 0, 0, 2, 20, 150, 0, 0, 0, 100], 7: [0, 100, 0], 8: [0, 50, 4, 50, 200, 16000, 100, 0], 10: [6500, 0, 8] };
-  function boot() { w = new Worker(URL.createObjectURL(new Blob([`(${worker})()`], { type: "text/javascript" }))); w.postMessage({ wasm: FX_CORE }); w.onmessage = (e) => { const j = cur; if (!j) return; cur = null; e.data.err || e.data.dead ? j.no(Error(e.data.err || e.data.dead)) : j.ok(e.data); if (next) { const n = next; next = null; send(n); } }; w.onerror = (e) => { const j = cur; cur = null; j?.no(Error(e.message)); }; }
+  function boot() { w = new Worker(URL.createObjectURL(new Blob([`(${worker})()`], { type: "text/javascript" }))); w.postMessage({ wasm: FX_CORE }); w.onmessage = (e) => { if (tc && e.data.id === tc.m.id) { const j = tc; tc = null; j.ok(e.data.err ? null : e.data); return pump(); } const j = cur; if (!j) return; cur = null; e.data.err || e.data.dead ? j.no(Error(e.data.err || e.data.dead)) : j.ok(e.data); pump(); }; w.onerror = (e) => { const j = cur; cur = null; j?.no(Error(e.message)); }; }
+  // uttag för bilderna: bara när inget ljud väntar på att räknas, och bara det senaste
+  let tc = null, tw = null; const pump = () => { if (cur || tc) return; if (next) { const n = next; next = null; send(n); } else if (tw) { tc = tw; tw = null; w.postMessage(tc.m); } };
+  function tap(o) { if (!w) boot(); return new Promise((ok) => { tw?.ok(null); tw = { ok, m: { ...o, id: ++nid, t: T, i: I, d: D } }; pump(); }); }
   const send = (j) => { cur = j; w.postMessage(j.m); };
   // Bara den senaste beställningen räknas; en som hunnit bli gammal ger null.
-  function run(o) { if (!w) boot(); return new Promise((ok, no) => { const j = { ok, no, m: { ...o, id: ++nid, t: T, i: I, d: D } }; if (cur) { next?.ok(null); next = j; } else send(j); }); }
-  return { M, by, std, PRE, make, auto, run, any: (f) => Object.values(f).some((x) => x.on) };
+  function run(o) { if (!w) boot(); return new Promise((ok, no) => { const j = { ok, no, m: { ...o, id: ++nid, t: T, i: I, d: D } }; if (cur || tc) { next?.ok(null); next = j; } else send(j); }); }
+  return { M, by, std, PRE, make, auto, run, tap, any: (f) => Object.values(f).some((x) => x.on) };
 })();

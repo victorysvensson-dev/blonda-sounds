@@ -1,6 +1,6 @@
 {
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.12.3";
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.13.0";
 const S = { all: [], cols: [], kits: [], kit: null, nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
 const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {}, crop: null }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -36,7 +36,7 @@ let asked = 0;
 async function play(m) { ctx(); const k = ++asked; try { const b = await buffer(m); if (k !== asked) return; const o = S.sel === m && S.buf ? isEd() ? await out() : S.buf : b; if (k !== asked || !o) return; start(o, m.id, S.loop && m.kind === "loop"); } catch { toast("Could not play this sound"); } }
 function toggle(m) { if (now && now.id === m.id) stop(); else play(m); }
 function marks() { $$(".r").forEach((r) => { const p = !!now && now.id === r.dataset.id; if (p !== r.classList.contains("pl")) { r.classList.toggle("pl", p); r.querySelector("use").setAttribute("href", p ? "#s-stop" : "#s-play"); } }); const p = !!now && !!S.sel && now.id === S.sel.id; $("#pb").classList.toggle("on", p); $("#pb use").setAttribute("href", p ? "#s-stop" : "#s-play"); rail(); wave(); if (S.view === "map") map(); }
-let raf = 0; const tick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (now) { wave(); tick(); } }); };
+let raf = 0; const tick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (now) { wave(); if (S.tab === "fx") vloop(); tick(); } }); };
 
 // ---- prickar
 const css = (n) => { const e = tick.p || (tick.p = document.body.appendChild(Object.assign(document.createElement("i"), { hidden: true }))); e.style.color = `var(${n})`; return getComputedStyle(e).color; };
@@ -79,7 +79,7 @@ function rows() {
   $("#ls").innerHTML = (cur.length ? `<div id="lh"><span></span>${h("name", "Name")}${h("new", "Newest first")}${h("type", "Type", "t")}${h("key", "Key")}${h("bpm", "Bpm")}${h("dur", "Length", "l")}</div>` : "") + cur.slice(0, S.show).map((m) => `<div class="r${S.sel === m ? " on" : ""}" data-id="${m.id}"${APP && APP.platform !== "mac" ? "" : ` draggable="true"`}><button class="ib" data-a="play" aria-label="Play ${esc(m.name)}">${ic("play")}</button><div><div class="nm">${esc(m.name)}</div><div class="su">${S.sim ? m.like + " % alike " : ""}<span class="ab">${esc(about(m))} </span>${esc(m.tags.join(", "))}</div></div>${spark(m)}<span class="m t">${esc(m.type)}</span><span class="m">${esc(tone(m))}</span><span class="m">${m.bpm ? Math.round(m.bpm) : ""}</span><span class="m l">${len(m.dur)}</span><button class="ib" data-a="sim" aria-label="Find similar" title="Find similar">${ic("sim")}</button><button class="ib fv${m.fav ? " on" : ""}" data-a="fav" aria-label="Favourite" aria-pressed="${!!m.fav}" title="Favourite">${ic("fav")}</button></div>`).join("") + (cur.length > S.show ? `<div style="padding:12px 16px"><button class="k" data-a="more">Show more (${cur.length - S.show})</button></div>` : "") + (has && !cur.length ? `<p style="padding:20px 16px;margin:0;color:var(--mute)">No sounds match. <button data-a="clr" style="text-decoration:underline">Clear filters</button></p>` : "");
   marks(); dock(); rail(); kits.draw(); if (S.view === "map") map(); empty();
 }
-function dock() { const m = S.sel; $("#dk").hidden = !m; if (!m) return; $("#dn b").textContent = m.name; $("#dn span").textContent = about(m); $("#lp").style.color = S.loop ? "var(--a)" : ""; $("#lp").setAttribute("aria-pressed", S.loop); $$("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab)); const big = isEd() || S.tab === "chop"; $("#wb").classList.toggle("big", big); $("#dk").classList.toggle("fx", S.tab === "fx"); $("#dk").classList.toggle("open", !!S.tab); if (!big) S.v = { a: 0, b: 1 }; wave(); }
+function dock() { const m = S.sel; $("#dk").hidden = !m; if (!m) return; $("#dn b").textContent = m.name; $("#dn span").textContent = about(m); $("#lp").style.color = S.loop ? "var(--a)" : ""; $("#lp").setAttribute("aria-pressed", S.loop); $$("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab)); const big = isEd() || S.tab === "chop"; $("#wb").classList.toggle("big", big); $("#dk").classList.toggle("fx", S.tab === "fx"); $("#dk").classList.toggle("open", !!S.tab); if (!big) S.v = { a: 0, b: 1 }; kits.sync(); wave(); }
 // vågen: båda kanalerna, topp (ljus) och medelnivå (hel), tidslinje, slag, fades. Bilden ritas om bara när något ändrats; spelhuvudet läggs ovanpå.
 const TOP = 18, BAR = 9; let pk = null, pic = null;
 const span = () => S.v.b - S.v.a, factor = () => S.e.time * (S.e.keep ? 1 : Math.pow(2, -S.e.pitch / 12)), fades = () => { const k = 1 / (S.buf.duration * factor()), l = S.e.fi * k, r = S.e.fo * k; return S.e.rev ? [r, l] : [l, r]; };
@@ -167,11 +167,11 @@ let rend = null, job = null, rn = 0, last = null; const okey = () => JSON.string
 const shown = () => (S.cmp || !rend || rend.s !== S.sel || rend.buf !== S.buf || rend.r !== region(S.e) ? null : rend);
 function out() {
   const k = okey(); if (rend && rend.key === k && rend.buf === S.buf) return Promise.resolve(S.cmp ? flat() : rend.b); if (job && job.k === k) return job.p;
-  const s = S.sel, buf = S.buf, e = JSON.parse(JSON.stringify(S.e)), need = FX.any(e.fx) || S.tab === "fx", done = (b, body, x) => { if (S.sel !== s || S.buf !== buf || okey() !== k) return null; rend = { key: k, s, buf, r: region(e), b, body, k: DSP.blocks(b), n: ++rn, x }; busyFx(false); wave(); graph(); return S.cmp ? flat() : b; };
+  const s = S.sel, buf = S.buf, e = JSON.parse(JSON.stringify(S.e)), need = FX.any(e.fx) || S.tab === "fx", done = (b, body, x, src) => { if (S.sel !== s || S.buf !== buf || okey() !== k) return null; rend = { key: k, s, buf, r: region(e), b, body, k: DSP.blocks(b), n: ++rn, x, src }; busyFx(false); wave(); graph(); return S.cmp ? flat() : b; };
   if (!need) { const b = DSP.render(buf, e); job = null; return Promise.resolve(done(b, b.duration)); }
   busyFx(true); const d = DSP.render(buf, { ...e, fi: 0, fo: 0, gain: 0, norm: false }), ch = (i) => d.getChannelData(i).slice(), T = e.time * (e.keep ? 1 : Math.pow(2, -e.pitch / 12));
-  const p = FX.run({ l: ch(0), r: d.numberOfChannels > 1 ? ch(1) : null, fx: e.fx, fi: e.fi, fo: e.fo, loop: s.kind === "loop", bpm: (s.bpm || 120) / T }).then((r) => {
-    if (!r) return null; const o = new AudioBuffer({ length: r.l.length, sampleRate: DSP.SR, numberOfChannels: r.r ? 2 : 1 }); o.copyToChannel(r.l, 0); if (r.r) o.copyToChannel(r.r, 1); return done(DSP.finish(o, e), r.body / DSP.SR, r);
+  const src = { l: ch(0), r: d.numberOfChannels > 1 ? ch(1) : null, fx: e.fx, fi: e.fi, fo: e.fo, loop: s.kind === "loop", bpm: (s.bpm || 120) / T }, p = FX.run(src).then((r) => {
+    if (!r) return null; const o = new AudioBuffer({ length: r.l.length, sampleRate: DSP.SR, numberOfChannels: r.r ? 2 : 1 }); o.copyToChannel(r.l, 0); if (r.r) o.copyToChannel(r.r, 1); return done(DSP.finish(o, e), r.body / DSP.SR, r, src);
   }).catch((x) => { busyFx(false); toast("Enhance could not run here: " + x.message, null, 9000); return null; }).finally(() => { if (job?.k === k) job = null; });
   job = { k, p }; return p;
 }
@@ -214,14 +214,28 @@ const litNow = () => { const b = $(`[data-w=${S.mod}]`); b.parentNode.classList.
 // spektrum före (tunt) och efter (fyllt), med EQ-kurvan och dess punkter ovanpå
 const EQP = [[1, 2], [3, 4], [6, 7], [9, 10], [12, 13]]; let gsz = [1, 1];
 const gx = (f) => Math.log(f / 20) / Math.log(1000) * gsz[0], gy = (d) => gsz[1] / 2 - d / 15 * gsz[1] / 2;
+// Bilden ritas om medan ljudet spelar och tills allt har lagt sig till ro efter en ändring.
+let vr = 0, vt = 0; const vloop = () => { cancelAnimationFrame(vr); vr = requestAnimationFrame(() => { const more = scene(); if (more || performance.now() < vt) vloop(); }); };
+const okTap = () => rend && rend.s === S.sel && rend.src && rend.key === okey();
+let asking = ""; function askTap() {   // hämtar ljudet före och efter modulen man tittar på
+  if (S.tab !== "fx" || !okTap()) return; const k = rend.key + S.mod, r = rend, m = S.mod; if (VIZ.has(m, k) || asking === k) return; if (r.src.l.length > 75 * DSP.SR) { VIZ.set(null); return; } asking = k;
+  FX.tap({ ...r.src, tap: m }).then((t) => { if (asking === k) asking = ""; if (!t) return; if (rend !== r || S.mod !== m || S.tab !== "fx") return askTap(); VIZ.set({ mod: m, key: k, snd: r.s.id, i: t.i, o: t.o, loop: r.src.loop }); note(r.x); vt = performance.now() + 700; vloop(); });
+}
+function note(x) {
+  const db = (v) => v > -120 ? v.toFixed(1) : "–"; if (x) { const pk = 20 * Math.log10(Math.max(1e-6, rend.pk ??= DSP.peak(rend.b, 0, 1))); $("#st").textContent = `Peak ${db(x.before.peak)} → ${db(pk)} dB` + (x.before.lufs > -69 && x.after.lufs > -69 ? ` · ${db(x.before.lufs)} → ${db(x.after.lufs + (S.e.norm || S.e.gain ? pk - x.after.peak : 0))} LUFS` : ""); $("#gd").textContent = !x.quiet && S.mod === "noise" && S.e.fx.noise?.on ? "Found no quiet part to learn the noise from, so it does nothing here" : S.e.fx[S.mod]?.on && VIZ.mod() === S.mod ? "" : modOf().d + (S.e.fx[S.mod]?.on ? "" : ". Off: turn a knob or press the power button"); }
+}
 function graph() {
-  const c = $("#gr"); if (!c || S.tab !== "fx") return; const [g, w, h] = cv(c); gsz = [w, h]; const ink = css("--ink"), a = css("--a"), mute = css("--mute"), bg = css("--bg"), x = rend && rend.s === S.sel ? rend.x : null, eq = S.mod === "eq";
-  g.font = "8px 'BLONDA Mono',monospace"; g.textBaseline = "top"; for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const X = Math.round(gx(f)); g.globalAlpha = .1; g.fillStyle = ink; g.fillRect(X, 0, 1, h); g.globalAlpha = 1; g.fillStyle = mute; g.fillText(f >= 1000 ? f / 1000 + "k" : f, X + 4, 5); }
+  if (!$("#gr") || S.tab !== "fx") return; const x = rend && rend.s === S.sel ? rend.x : null; vt = performance.now() + 500; askTap(); vloop();
+  note(x);
+}
+function scene() {
+  const c = $("#gr"); if (!c || S.tab !== "fx") return false; let [g, w, h] = cv(c); const m = modOf(), pl = !!now && !!S.sel && now.id === S.sel.id, col = { ink: css("--ink"), a: css("--a"), mute: css("--mute"), bg: css("--bg"), red: css("--clip") }, vz = VIZ.draw(g, w, h, { mod: S.mod, p: valOf(), on: !!S.e.fx[S.mod]?.on, t: pl ? (now.loop ? pos() % now.d : Math.min(pos(), now.d)) : null, c: col }), has = VIZ.mod() === S.mod; if (has || S.mod === "eq") w = vz[0]; gsz = [w, h]; const ink = css("--ink"), a = css("--a"), mute = css("--mute"), bg = css("--bg"), x = rend && rend.s === S.sel ? rend.x : null, eq = S.mod === "eq";
+  if (!has && !eq) { g.font = "8px 'BLONDA Mono',monospace"; g.textBaseline = "top"; for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const X = Math.round(gx(f)); g.globalAlpha = .1; g.fillStyle = ink; g.fillRect(X, 0, 1, h); g.globalAlpha = 1; g.fillStyle = mute; g.fillText(f >= 1000 ? f / 1000 + "k" : f, X + 4, 5); } }
   if (eq) for (const d of [12, 6, 0, -6, -12]) { const Y = Math.round(gy(d)); g.globalAlpha = d ? .1 : .2; g.fillStyle = ink; g.fillRect(0, Y, w, 1); if (d && d > -12) { g.globalAlpha = 1; g.fillStyle = mute; g.fillText((d > 0 ? "+" : "") + d, 5, Y + 3); } }
-  g.globalAlpha = 1; if (x) { const top = Math.max(...x.after.sp, ...x.before.sp), Y = (v) => Math.min(h, Math.max(0, 16 + (top - v) / 66 * (h - 16))), line = (sp) => { g.beginPath(); sp.forEach((v, i) => { const X = i / (sp.length - 1) * w; i ? g.lineTo(X, Y(v)) : g.moveTo(X, Y(v)); }); }; line(x.after.sp); g.lineTo(w, h); g.lineTo(0, h); g.globalAlpha = eq ? .1 : .16; g.fillStyle = ink; g.fill(); g.lineWidth = 1; if (!eq) { g.globalAlpha = .9; line(x.after.sp); g.strokeStyle = ink; g.stroke(); } g.globalAlpha = .7; line(x.before.sp); g.strokeStyle = mute; g.setLineDash([2, 3]); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  g.globalAlpha = 1; if (x && !has) { const top = Math.max(...x.after.sp, ...x.before.sp), Y = (v) => Math.min(h, Math.max(0, 16 + (top - v) / 66 * (h - 16))), line = (sp) => { g.beginPath(); sp.forEach((v, i) => { const X = i / (sp.length - 1) * w; i ? g.lineTo(X, Y(v)) : g.moveTo(X, Y(v)); }); }; line(x.after.sp); g.lineTo(w, h); g.lineTo(0, h); g.globalAlpha = eq ? .1 : .16; g.fillStyle = ink; g.fill(); g.lineWidth = 1; if (!eq) { g.globalAlpha = .9; line(x.after.sp); g.strokeStyle = ink; g.stroke(); } g.globalAlpha = .7; line(x.before.sp); g.strokeStyle = mute; g.setLineDash([2, 3]); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (eq) { const p = valOf(), on = S.e.fx.eq?.on, al = on ? 1 : .45, path = () => { g.beginPath(); for (let X = 0; X <= w + 2; X += 2) { const y = gy(Math.max(-15, Math.min(15, DSP.eqDb(p, 20 * Math.pow(1000, X / w))))); X ? g.lineTo(X, y) : g.moveTo(X, y); } }; g.globalAlpha = .28 * al; path(); g.lineTo(w, gy(0)); g.lineTo(0, gy(0)); g.fillStyle = a; g.fill(); g.globalAlpha = al; path(); g.strokeStyle = ink; g.lineWidth = 1.6; g.stroke();
     g.globalAlpha = 1; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "500 9px 'BLONDA Mono',monospace"; EQP.forEach(([f, d], i) => { const X = gx(p[f]), Y = gy(p[d]), s = i === S.nd && on; g.beginPath(); g.arc(X, Y, 9, 0, 7); g.fillStyle = s ? a : bg; g.fill(); g.strokeStyle = on ? ink : mute; g.lineWidth = 1.4; g.stroke(); g.fillStyle = s ? "#101010" : on ? ink : mute; g.fillText("L123H"[i], X + .3, Y + .5); }); g.textAlign = "left"; }
-  const db = (v) => v > -120 ? v.toFixed(1) : "–"; if (x) { const pk = 20 * Math.log10(Math.max(1e-6, rend.pk ??= DSP.peak(rend.b, 0, 1))); $("#st").textContent = `Peak ${db(x.before.peak)} → ${db(pk)} dB` + (x.before.lufs > -69 && x.after.lufs > -69 ? ` · ${db(x.before.lufs)} → ${db(x.after.lufs + (S.e.norm || S.e.gain ? pk - x.after.peak : 0))} LUFS` : ""); $("#gd").textContent = !x.quiet && S.mod === "noise" && S.e.fx.noise?.on ? "Found no quiet part to learn the noise from, so it does nothing here" : modOf().d; }
+  return has && vz[3];
 }
 function fxClick(d) {
   if (d.m) { const x = $("#ms").scrollLeft; S.mod = d.m; panel(); $("#ms").scrollLeft = x; return; }
@@ -440,7 +454,7 @@ addEventListener("keyup", (e) => kits.key(e, false));
 addEventListener("keydown", (e) => { if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== "range") { if (e.key === "Escape") e.target.blur(); return; } if (document.querySelector("dialog[open]")) return; if (kits.key(e, true)) return e.preventDefault(); if ((e.metaKey || e.ctrlKey) && e.key === "z" && isEd() && S.undo.length) { e.preventDefault(); return $("[data-e=undo]").click(); } if (e.metaKey || e.ctrlKey ) return; if (e.key === "t" && S.tab === "edit" && S.buf) return truncate(); if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); S.sel && toggle(S.sel); } else if (e.target.type === "range") return; else if (e.key === "ArrowDown") { e.preventDefault(); step(1); } else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); } else if (e.key === "/") { e.preventDefault(); $("#q").focus(); } else if (e.key === "f" && S.sel) { S.sel.fav = !S.sel.fav; put(S.sel); draw(); } else if (e.key === "s" && S.sel) similar(S.sel); else if (e.key === "r") rnd(); });
 
 // ---- kits (kit.js) och inspelning (rec.js)
-const kits = KITS({ $, S, H, nat, toast, esc, uid, ctx, stop, buffer, put, draw, nav, ic, kb, bar, spark, knobs, clean, saveFile, NEW, own: () => own, hold: (n) => { wr++; wn += n; }, rec: (i) => rec.open(i), edit: (m) => { select(m); S.tab = "edit"; dock(); panel(); } });
+const kits = KITS({ $, S, H, nat, toast, esc, uid, ctx, stop, buffer, put, draw, nav, ic, kb, bar, spark, knobs, clean, saveFile, NEW, own: () => own, hold: (n) => { wr++; wn += n; }, rec: (i) => rec.open(i), edit: (m) => { if (m) { select(m); S.tab = "edit"; } else { S.tab = ""; stop(); } dock(); panel(); } });
 const rec = REC({ $, S, H, nat, toast, len, cv, css, ctx, stop, saved: async (name, blob, pad) => { await add([{ name, blob: new File([blob], name + ".wav"), tag: "Recording" }], false, pad === null ? undefined : ""); const m = S.all.find((x) => x.name === name); if (!m) return; select(m); if (pad !== null && kits.now()) { kits.set(pad, m); return toast(name + " is on pad " + (pad + 1)); } S.tab = "edit"; draw(); panel(); see(); } });
 $("#rc").onclick = $("#r2").onclick = () => rec.open();
 
@@ -478,7 +492,7 @@ async function reload(all) {
 // ljuden kommer efter hand när mappen ligger i iCloud
 function syncing() { const x = $("#ts"), t = x.querySelector("span"), mine = t.textContent.startsWith("Getting sounds"); if (S.wait > 0 && S.all.length && (x.hidden || mine)) toast(`Getting sounds from iCloud, ${S.wait} left`, null, 20000); else if (!S.wait && mine) x.hidden = true; }
 let late = 0; window.soundsChanged = () => { clearTimeout(late); if (busy) { late = setTimeout(soundsChanged, 400); return; } reload(); };   // mitt i något: strax efter i stället, aldrig glömt
-if (H) window.__sounds = { S, add, select, out, overwrite, restore, remove, put, file, reload, pack, nat, DSP, FX, ZIP, saveCols, draw, setE, truncate, step, edge, kits, REC: rec, heard, ctx };
+if (H) window.__sounds = { S, add, select, out, overwrite, restore, remove, put, file, reload, pack, nat, DSP, FX, ZIP, saveCols, draw, setE, truncate, step, edge, kits, REC: rec, heard, ctx, VIZ, graph };
 
 // not, ackord och tonart på ljud från äldre versioner, eller på nytt; det man själv har satt ändras aldrig
 function listen(m, b, all) { const { est, ...t } = DSP.tones(b, m.type, m.kind, m.bpm); Object.assign(m, t, { est, av: 2 }); if (est && (!m.key || m.guess.key)) { m.key = est.key; m.guess.key = true; } else if (!est && m.guess.key) { m.key = ""; m.guess.key = false; } }
