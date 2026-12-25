@@ -8,7 +8,7 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Manual
-    MARKETING_VERSION: "0.15.0"
+    MARKETING_VERSION: "0.16.0"
     CURRENT_PROJECT_VERSION: "1"
     PRODUCT_BUNDLE_IDENTIFIER: se.blonda.sounds
     PRODUCT_NAME: BLONDA SOUNDS
@@ -23,7 +23,7 @@ targets:
       - path: Sources/Mac
       - path: Assets.xcassets
       - { path: Web, type: folder, buildPhase: resources }
-    dependencies: [{ sdk: WebKit.framework }]
+    dependencies: [{ sdk: WebKit.framework }, { target: PlugMac }]
     info:
       path: build-info/Mac.plist
       properties:
@@ -50,7 +50,7 @@ targets:
       - path: Sources/iOS
       - path: Assets.xcassets
       - { path: Web, type: folder, buildPhase: resources }
-    dependencies: [{ sdk: WebKit.framework }]
+    dependencies: [{ sdk: WebKit.framework }, { target: PlugiOS }]
     info:
       path: build-info/iOS.plist
       properties:
@@ -72,4 +72,82 @@ targets:
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
+        PROVISIONING_PROFILE_SPECIFIER: $(PROFIL_APP)
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+  # Pluggen (Audio Unit, AUv3) som följer med i appen: Logic, GarageBand, AUM m.fl. hittar den som BLONDA: SOUNDS
+  PlugMac:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/Shared
+      - path: Sources/Plug
+      - path: Sources/Mac/Page.swift
+      - { path: Web, type: folder, buildPhase: resources }
+    dependencies: [{ sdk: WebKit.framework }, { sdk: AVFoundation.framework }, { sdk: AudioToolbox.framework }, { sdk: CoreAudioKit.framework }]
+    info:
+      path: build-info/PlugMac.plist
+      properties:
+        CFBundleName: BLONDA SOUNDS
+        CFBundleDisplayName: BLONDA SOUNDS
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: BLONDA SOUNDS records your own sounds with the microphone or audio input.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.AudioUnit-UI
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PlugView
+          NSExtensionAttributes:
+            AudioComponents:
+              - { type: aumu, subtype: Snds, manufacturer: Blnd, name: "BLONDA: SOUNDS", description: Your own sound library as an instrument, version: 1, sandboxSafe: true, tags: [Sampler, Drums] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: se.blonda.sounds.plug
+        PRODUCT_NAME: BLONDA SOUNDS Plug
+        PRODUCT_MODULE_NAME: SoundsPlug
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: PLUGIN
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Plug/SoundsAU.h
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_ENABLE_OBJC_ARC: YES
+        GCC_OPTIMIZATION_LEVEL: 3
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        CODE_SIGN_ENTITLEMENTS: Sounds-Mac.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+  PlugiOS:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/Shared
+      - path: Sources/Plug
+      - path: Sources/iOS/Page.swift
+      - { path: Web, type: folder, buildPhase: resources }
+    dependencies: [{ sdk: WebKit.framework }, { sdk: AVFoundation.framework }, { sdk: AudioToolbox.framework }, { sdk: CoreAudioKit.framework }]
+    info:
+      path: build-info/PlugiOS.plist
+      properties:
+        CFBundleName: BLONDA SOUNDS
+        CFBundleDisplayName: BLONDA SOUNDS
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: BLONDA SOUNDS records your own sounds with the microphone or audio input.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.AudioUnit-UI
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PlugView
+          NSExtensionAttributes:
+            AudioComponents:
+              - { type: aumu, subtype: Snds, manufacturer: Blnd, name: "BLONDA: SOUNDS", description: Your own sound library as an instrument, version: 1, sandboxSafe: true, tags: [Sampler, Drums] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: se.blonda.sounds.plug
+        PRODUCT_NAME: BLONDA SOUNDS Plug
+        PRODUCT_MODULE_NAME: SoundsPlug
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: PLUGIN
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Plug/SoundsAU.h
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_ENABLE_OBJC_ARC: YES
+        GCC_OPTIMIZATION_LEVEL: 3
+        APPLICATION_EXTENSION_API_ONLY: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PROVISIONING_PROFILE_SPECIFIER: $(PROFIL_PLUG)

@@ -2,6 +2,14 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.16.0
+- Plugg: BLONDA SOUNDS finns nu som instrument (Audio Unit, AUv3) i Logic Pro, GarageBand, AUM m.fl. på Mac, iPad och iPhone. Den följer med appen och visar samma bibliotek. Första gången väljer man biblioteksmappen, samma som i appen.
+- MIDI: KEYS spelar det valda ljudet över hela klaviaturen (rot på ljudets egen ton om den är säker, annars C3), PADS spelar ett kit på C1–D#2 (36–51). Anslagskänslighet, pitch bend (två halvtoner), sustainpedal, mono, one-shot/hold/loop. Volume, Attack, Release och Tune går att automatisera. Lock håller kvar det MIDI spelar medan man bläddrar.
+- Allt som spelas i pluggen hörs på spåret i Logic, även provlyssning och effekter. Vad som spelas sparas i projektet.
+- I appen spelar anslutna MIDI-klaviaturer och pads det öppna kitet, annars det valda ljudet.
+- Noter skrivs som i Logic och Live: C3 är mitten på pianot (var C4).
+- Rättat: TestFlight-versionen för Mac saknade rätten att använda mikrofonen, så inspelning gick inte där.
+
 ## 0.15.0
 - Sync: ny knapp uppe till höger som läser om biblioteket och hämtar hem alla ljud från iCloud, så att de spelas direkt och utan nät. Siffran på knappen är hur många ljud som bara finns i iCloud. Under hämtningen visar den procent; tryck igen för att stoppa. Skärmen hålls vaken så länge.
 

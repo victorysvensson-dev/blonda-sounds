@@ -339,5 +339,6 @@ const DSP = (() => {
       ["Bass loop Fm 124bpm", pat(124, 2, (o, s) => [2, 6, 10, 13, 18, 22, 26, 29].forEach((i, n) => ton([[43.65, 43.65, 51.9, 65.4][n % 4]], .3, 7)(o, s(i), 1, .22)))]
     ].map(([n, d]) => { const b = new AudioBuffer({ length: d.length, sampleRate: SR, numberOfChannels: 1 }); b.copyToChannel(d, 0); return [n, wav(b)]; });
   }
-  return { tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, chop, SLOT, mono, like, render, slice, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
+  const nn = (k) => NOTES[((k % 12) + 12) % 12] + (Math.floor(k / 12) - 2);
+  return { nn, tones, camelot, noteOf, SR, NOTES, TYPES, DRUM, decode, analyse, outline, blocks, column, zero, hits, chop, SLOT, mono, like, render, slice, finish, peak, rms, scale, silence, eqDb, wav, demos, fromName };
 })();

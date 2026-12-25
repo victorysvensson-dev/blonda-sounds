@@ -24,6 +24,10 @@ jobs:
         run: |
           pip install -q playwright && python3 -m playwright install --with-deps chromium > /dev/null
           python3 tester/sida_test.py
+          python3 tester/plugg_sida.py
+      - name: Pluggens ljudmotor
+        run: |
+          for f in "-O2" "-O1 -g -fsanitize=address,undefined" "-O1 -g -fsanitize=thread"; do g++ -std=c++17 $f -ISources/Plug tester/plugg_test.cpp Sources/Plug/Engine.cpp -lpthread -o pt && setarch -R ./pt; done
 
   mac:
     needs: sida
@@ -41,12 +45,20 @@ jobs:
       - name: Självtest i sandlådan
         run: |
           APP="dd/Build/Products/Release/BLONDA SOUNDS.app"
-          codesign --force --deep -s - --options runtime --entitlements Sounds-Mac.entitlements "$APP"
+          X=$(ls -d "$APP"/Contents/PlugIns/*.appex); codesign --force -s - --options runtime --entitlements Sounds-Mac.entitlements "$X"
+          codesign --force -s - --options runtime --entitlements Sounds-Mac.entitlements "$APP"
+          rm -rf "/Applications/BLONDA SOUNDS.app"; ditto "$APP" "/Applications/BLONDA SOUNDS.app"; APP="/Applications/BLONDA SOUNDS.app"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"; pluginkit -a "$APP"/Contents/PlugIns/*.appex; sleep 5
+          for i in $(seq 1 12); do auval -a 2>/dev/null | grep -q "Snds Blnd" && break; sleep 5; done
+          pluginkit -m -v -i se.blonda.sounds.plug || true; auval -a | grep -i blnd || true
           "$APP/Contents/MacOS/BLONDA SOUNDS" -selftest > ut/stdout.txt 2>&1 & PID=$!
           for i in $(seq 1 600); do grep -q SELFTEST-END ut/stdout.txt && break; kill -0 $PID 2>/dev/null || break; sleep 1; done
           sleep 2; screencapture -x ut/mac.png || true; kill $PID 2>/dev/null || true
           sed -n '/SELFTEST-BEGIN/,/SELFTEST-END/p' ut/stdout.txt | grep -v '^LOGG' | sed '1d;$d' > ut/selftest.json; grep '^LOGG' ut/stdout.txt || true; cat ut/selftest.json; [ -s ut/selftest.json ] || tail -40 ut/stdout.txt
-          python3 -c "import json,sys;r=json.load(open('ut/selftest.json'));sys.exit(1 if r['fel'] or len(r['ok'])<44 else 0)"
+          python3 -c "import json,sys;r=json.load(open('ut/selftest.json'));sys.exit(1 if r['fel'] or len(r['ok'])<47 else 0)"
+      - name: auval (samma kontroll som Logic gör)
+        run: |
+          perl -e 'alarm shift; exec @ARGV' 600 auval -strict -v aumu Snds Blnd > ut/auval.txt 2>&1 || true; tail -40 ut/auval.txt; grep -q "AU VALIDATION SUCCEEDED" ut/auval.txt
       - name: Paketera
         run: ditto -c -k --sequesterRsrc --keepParent "dd/Build/Products/Release/BLONDA SOUNDS.app" "ut/BLONDA-SOUNDS-mac.zip"
       - name: Resultatet till grenen ci-mac
@@ -98,7 +110,7 @@ jobs:
           kor iphone "$(valj 'iPhone Duo' 'Pro Max' 'iPhone')"
           python3 -c "
           import json,sys
-          sys.exit(any(r['fel'] or len(r['ok'])<44 for r in (json.load(open('ut/%s.json'%n)) for n in ('ipad','iphone'))))"
+          sys.exit(any(r['fel'] or len(r['ok'])<47 for r in (json.load(open('ut/%s.json'%n)) for n in ('ipad','iphone'))))"
       - name: Resultatet till grenen ci-ios
         if: always()
         run: |
@@ -183,6 +195,7 @@ jobs:
             <key>com.apple.security.files.bookmarks.app-scope</key><true/>
             <key>com.apple.security.assets.music.read-write</key><true/>
             <key>com.apple.security.network.client</key><true/>
+            <key>com.apple.security.device.audio-input</key><true/>
             <key>com.apple.application-identifier</key><string>$TEAM.$PAKET</string>
             <key>com.apple.developer.team-identifier</key><string>$TEAM</string>
           </dict></plist>
@@ -190,6 +203,9 @@ jobs:
           sed -i '' 's/^          //' "$S/ent.plist"; plutil -lint "$S/ent.plist"
           xattr -cr "$APP"
           HA=$(openssl x509 -in "$S/app.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
+          X=$(ls -d "$APP"/Contents/PlugIns/*.appex); cp "$S/plug.provisionprofile" "$X/Contents/embedded.provisionprofile"; xattr -cr "$X"
+          sed -e "s/$TEAM.$PAKET</$TEAM.$PAKET.plug</" -e /audio-input/d "$S/ent.plist" > "$S/ent-plug.plist"; grep -q "$PAKET.plug" "$S/ent-plug.plist"
+          codesign --force --timestamp --options runtime --entitlements "$S/ent-plug.plist" --keychain "$KC" -s "$HA" "$X"
           codesign --force --timestamp --options runtime --entitlements "$S/ent.plist" --keychain "$KC" -s "$HA" "$APP"
           codesign --verify --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -c "app-sandbox"
@@ -263,21 +279,25 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" > /dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          U=$(python3 -c "import json;print(json.load(open('$S/ids.json'))['profiler'][0]['uuid'])")
-          cp "$S/app.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$U.mobileprovision
+          for n in 0:app 1:plug; do
+            U=$(python3 -c "import json;print(json.load(open('$S/ids.json'))['profiler'][${n%%:*}]['uuid'])")
+            cp "$S/${n##*:}.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$U.mobileprovision
+          done
       - name: Arkiv
         if: steps.nyckel.outputs.finns == '1'
         run: |
           BUILD=$(date -u +%Y%m%d%H%M); echo "BUILD=$BUILD" >> "$GITHUB_ENV"; brew install xcodegen; xcodegen
           PA=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/sign/ids.json'))['profiler'][0]['namn'])")
+          PX=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/sign/ids.json'))['profiler'][1]['namn'])")
           xcodebuild -project Sounds.xcodeproj -scheme SoundsiOS -configuration Release -destination 'generic/platform=iOS' -archivePath tf.xcarchive \
-            DEVELOPMENT_TEAM=$TEAM CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="$PA" "OTHER_CODE_SIGN_FLAGS=--keychain $RUNNER_TEMP/ci.keychain-db" \
+            DEVELOPMENT_TEAM=$TEAM CODE_SIGN_IDENTITY="Apple Distribution" "PROFIL_APP=$PA" "PROFIL_PLUG=$PX" "OTHER_CODE_SIGN_FLAGS=--keychain $RUNNER_TEMP/ci.keychain-db" \
             CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$(cat VERSION) archive > archive.log 2>&1 || { grep -E "error:" archive.log | sort -u | head; tail -20 archive.log; exit 1; }
       - name: Ladda upp till TestFlight
         if: steps.nyckel.outputs.finns == '1'
         run: |
           S="$RUNNER_TEMP/sign"
           PA=$(python3 -c "import json;print(json.load(open('$S/ids.json'))['profiler'][0]['namn'])")
+          PX=$(python3 -c "import json;print(json.load(open('$S/ids.json'))['profiler'][1]['namn'])")
           cat > ExportOptions.plist <<P
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -289,6 +309,7 @@ jobs:
             <key>signingCertificate</key><string>Apple Distribution</string>
             <key>provisioningProfiles</key><dict>
               <key>$PAKET</key><string>$PA</string>
+              <key>$PAKET.plug</key><string>$PX</string>
             </dict>
             <key>testFlightInternalTestingOnly</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>

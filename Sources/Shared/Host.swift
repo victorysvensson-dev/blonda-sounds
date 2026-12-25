@@ -20,6 +20,8 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
     let lib = Library.shared, recorder = Recorder()
     let selfTest = ProcessInfo.processInfo.arguments.contains("-selftest")
     var onReport: ((String) -> Void)?
+    /// Pluggens egna kommandon (ljudet och projektet): kommando, innehåll, hämta uppskickad data, svar. Svarar true om det var ett av dem.
+    var extra: ((String, [String: Any], (String) -> Data?, @escaping (Any?, String?) -> Void) -> Bool)?
     private var uploads: [String: Data] = [:]
     private let pages = Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true).standardizedFileURL
     private var live = Set<ObjectIdentifier>()
@@ -33,17 +35,19 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         #if os(iOS)
         c.allowsInlineMediaPlayback = true
         #endif
+        #if PLUGIN
+        c.userContentController.addUserScript(WKUserScript(source: "window.__plugin=true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "sounds")
         return c
     }
     func start(_ w: WKWebView) {
         web = w; w.navigationDelegate = self; w.isInspectable = true
         try? FileManager.default.removeItem(at: temp)
-        lib.onChange = { [weak self] in self?.js("window.soundsChanged&&soundsChanged()") }
-        lib.onPull = { [weak self] o in
+        lib.watch(self, change: { [weak self] in self?.js("window.soundsChanged&&soundsChanged()") }, pull: { [weak self] o in
             guard let self, let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return }
             self.platform?.awake(o["on"] as? Bool ?? false); self.js("window.soundsPull&&soundsPull(\(s))")
-        }
+        })
         lib.q.async { self.lib.open() }   // sidan väntar aldrig på biblioteket: det kan ligga i iCloud och behöva hämtas
         w.load(URLRequest(url: URL(string: "sounds://app/index.html")!))
     }
@@ -88,16 +92,20 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         let str = { (k: String) in m[k] as? String ?? "" }
         /// på bibliotekets kö, med svar på huvudtråden
         func work(_ f: @escaping () throws -> Any?) {
-            lib.q.async { let r = Result { try f() }; DispatchQueue.main.async { switch r { case .success(let v): replyHandler(v ?? NSNull(), nil); case .failure(let e): replyHandler(nil, e.localizedDescription) } } }
+            lib.q.async { let r = Result { try f() }; DispatchQueue.main.async { if ["put", "del", "cols", "coldel", "kit", "kitdel", "folder"].contains(c) { self.lib.changed(except: self) }; switch r { case .success(let v): replyHandler(v ?? NSNull(), nil); case .failure(let e): replyHandler(nil, e.localizedDescription) } } }
         }
         func take(_ k: String = "t") throws -> Data? { guard let t = m[k] as? String else { return nil }; guard let d = DispatchQueue.main.sync(execute: { self.uploads.removeValue(forKey: t) }) else { throw CocoaError(.fileReadUnknown) }; return d }
+        if let extra, extra(c, m, { self.uploads.removeValue(forKey: $0) }, replyHandler) { return }
         switch c {
         case "info":
             let i = Bundle.main.infoDictionary ?? [:]
             let name = platform?.name ?? ""
             if m["quick"] as? Bool == true { return replyHandler(["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "selftest": selfTest], nil) }
-            work { ["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "build": i["CFBundleVersion"] ?? "", "folder": self.folderText(name), "icloud": self.lib.inCloud, "standard": self.lib.isDefault, "lost": self.lib.lost, "selftest": self.selfTest] as [String: Any] }
+            work { ["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "build": i["CFBundleVersion"] ?? "", "folder": self.folderText(name), "icloud": self.lib.inCloud, "standard": self.lib.isDefault, "lost": self.lib.lost, "plugin": Library.isPlugin, "selftest": self.selfTest] as [String: Any] }
         case "pretend": work { self.lib.pretendCloud(); return nil }
+        #if !PLUGIN
+        case "autest": guard selfTest else { return replyHandler(nil, "only in the test") }; PlugTest.run { replyHandler($0, nil) }
+        #endif
         case "pretendaway": work { self.lib.pretendAway(); return nil }
         case "far": lib.q.async { self.lib.far { n in DispatchQueue.main.async { replyHandler(n, nil) } } }
         case "pull": work { if m["on"] as? Bool == true { self.lib.startPull() } else { self.lib.stopPull() }; return nil }

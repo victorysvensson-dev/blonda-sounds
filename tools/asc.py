@@ -57,7 +57,7 @@ def paket_id(ident, skapa=False):
     if not skapa:
         sys.exit("paket-id %s finns inte i utvecklarkontot" % ident)
     s, j = api("POST", "/v1/bundleIds", {"data": {"type": "bundleIds", "attributes": {
-        "identifier": ident, "name": "BLONDA SOUNDS", "platform": "UNIVERSAL"}}})
+        "identifier": ident, "name": "BLONDA SOUNDS" + (" plug" if ident.endswith(".plug") else ""), "platform": "UNIVERSAL"}}})
     if s >= 300:
         sys.exit("kunde inte skapa paket-id %s: %s %s" % (ident, s, j.get("errors")))
     print("paket-id", ident, "skapat")
@@ -108,20 +108,22 @@ elif cmd == "setup":
     def spara():
         json.dump(ids, open(os.path.join(ut, "ids.json"), "w"))
 
-    bid = paket_id(app, skapa=True)
     for namn, typ in ((("app", "DISTRIBUTION"),) if ios else (("app", "DISTRIBUTION"), ("pkg", "MAC_INSTALLER_DISTRIBUTION"))):
         ids["cert"].append(certifikat(ut, namn, typ))
         spara()
-    pnamn = "SOUNDS CI %s%d" % ("iOS " if ios else "", int(time.time()))
-    s, j = api("POST", "/v1/profiles", {"data": {"type": "profiles", "attributes": {"name": pnamn, "profileType": "IOS_APP_STORE" if ios else "MAC_APP_STORE"},
-               "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}},
-                                 "certificates": {"data": [{"type": "certificates", "id": ids["cert"][0]}]}}}})
-    if s >= 300:
-        sys.exit("profil: %s %s" % (s, j.get("errors")))
-    open(f"{ut}/app.mobileprovision" if ios else f"{ut}/app.provisionprofile", "wb").write(base64.b64decode(j["data"]["attributes"]["profileContent"]))
-    ids["profiler"].append({"id": j["data"]["id"], "namn": pnamn, "uuid": j["data"]["attributes"]["uuid"]})
-    spara()
-    print("certifikat", ", ".join(ids["cert"]), "profil", pnamn)
+    # en App Store-profil för appen och en för pluggen, som har ett eget paket-id
+    for del_, ident in (("app", app), ("plug", app + ".plug")):
+        bid = paket_id(ident, skapa=True)
+        pnamn = "SOUNDS CI %s%s%d" % ("iOS " if ios else "", "plug " if del_ == "plug" else "", int(time.time()))
+        s, j = api("POST", "/v1/profiles", {"data": {"type": "profiles", "attributes": {"name": pnamn, "profileType": "IOS_APP_STORE" if ios else "MAC_APP_STORE"},
+                   "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}},
+                                     "certificates": {"data": [{"type": "certificates", "id": ids["cert"][0]}]}}}})
+        if s >= 300:
+            sys.exit("profil %s: %s %s" % (ident, s, j.get("errors")))
+        open(f"{ut}/{del_}.mobileprovision" if ios else f"{ut}/{del_}.provisionprofile", "wb").write(base64.b64decode(j["data"]["attributes"]["profileContent"]))
+        ids["profiler"].append({"del": del_, "id": j["data"]["id"], "namn": pnamn, "uuid": j["data"]["attributes"]["uuid"]})
+        spara()
+    print("certifikat", ", ".join(ids["cert"]), "profiler", ", ".join(p["namn"] for p in ids["profiler"]))
 
 elif cmd == "cleanup":
     try:

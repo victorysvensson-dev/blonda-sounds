@@ -14,18 +14,35 @@ final class Library: NSObject, NSFilePresenter {
     private(set) var sounds: [String: [String: Any]] = [:]
     private(set) var collections: [String: [String: Any]] = [:]
     private(set) var kits: [String: [String: Any]] = [:]
-    var onChange: (() -> Void)?
+    /// I pluggen delar flera fönster på biblioteket: alla som tittar på det får veta när något ändras. Bara på huvudtråden.
+    private struct Watcher { weak var who: AnyObject?; let change: () -> Void, pull: ([String: Any]) -> Void }
+    private var watchers: [Watcher] = []
+    func watch(_ who: AnyObject, change: @escaping () -> Void, pull: @escaping ([String: Any]) -> Void) {
+        let w = Watcher(who: who, change: change, pull: pull); if Thread.isMainThread { watchers.append(w) } else { DispatchQueue.main.async { self.watchers.append(w) } }
+    }
+    func changed(except: AnyObject? = nil) { watchers.removeAll { $0.who == nil }; for w in watchers where w.who !== except { w.change() } }
+    private func pulled(_ o: [String: Any]) { for w in watchers where w.who != nil { w.pull(o) } }
+    #if PLUGIN
+    static let isPlugin = true
+    #else
+    static let isPlugin = false
+    #endif
     private let fm = FileManager.default
     private var scoped = false, rescanWork: DispatchWorkItem?
 
     // MARK: mappen
     static var defaultRoot: URL {
+        #if PLUGIN
+        // pluggen har inget eget bibliotek: den öppnar samma mapp som appen, som man väljer en gång
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("No library", isDirectory: true)
+        #else
         #if os(macOS)
         // ~/Music (sandlådan ger tillgång dit): en plats som Logic och Live får läsa utan frågor
         let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath()
         return music.appendingPathComponent("BLONDA SOUNDS", isDirectory: true)
         #else
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("BLONDA SOUNDS", isDirectory: true)
+        #endif
         #endif
     }
     private static let key = "library.bookmark"
@@ -40,6 +57,7 @@ final class Library: NSObject, NSFilePresenter {
     }
     /// Körs en gång på bibliotekets kö. Aldrig på huvudtråden: att öppna en mapp i iCloud kan ta tid, och då ska appen redan synas.
     func open() {
+        guard !opened else { return }; opened = true
         if !testing {
             if let u = Library.saved() { root = u; scoped = u.startAccessingSecurityScopedResource() }
             else { lost = !isDefault }
@@ -47,6 +65,7 @@ final class Library: NSObject, NSFilePresenter {
         prepare(); NSFileCoordinator.addFilePresenter(self); load()
     }
     private let testing = ProcessInfo.processInfo.arguments.contains("-selftest")
+    private var opened = false
     private(set) var lost = false   // den valda mappen gick inte att öppna
     private static func saved() -> URL? {
         guard let d = UserDefaults.standard.data(forKey: key) else { return nil }
@@ -73,12 +92,16 @@ final class Library: NSObject, NSFilePresenter {
     private func prepare() { for d in ["sounds", "collections", "kits", "originals"] { try? fm.createDirectory(at: dir(d), withIntermediateDirectories: true) } }
 
     /// Byter mapp. Finns redan ett bibliotek där läggs ljuden härifrån till; annars följer allt med. Den gamla mappen lämnas orörd.
+    struct Wrong: LocalizedError { let errorDescription: String? = "there is no BLONDA SOUNDS library in it. Choose the same folder as in the app." }
     func use(folder picked: URL) throws -> Int {
         let ok = picked.startAccessingSecurityScopedResource()
         var target = picked
         let has = fm.fileExists(atPath: picked.appendingPathComponent("_Library").path)
         let content = ((try? fm.contentsOfDirectory(atPath: picked.path)) ?? []).filter { !$0.hasPrefix(".") }
-        if !has && !content.isEmpty { target = picked.appendingPathComponent("BLONDA SOUNDS", isDirectory: true) }
+        if Library.isPlugin && !has {
+            guard fm.fileExists(atPath: picked.appendingPathComponent("BLONDA SOUNDS/_Library").path) else { if ok { picked.stopAccessingSecurityScopedResource() }; throw Wrong() }
+            target = picked.appendingPathComponent("BLONDA SOUNDS", isDirectory: true)
+        } else if !has && !content.isEmpty { target = picked.appendingPathComponent("BLONDA SOUNDS", isDirectory: true) }
         if target.standardizedFileURL == root.standardizedFileURL { if ok { picked.stopAccessingSecurityScopedResource() }; return 0 }
         stopPull()
         let oldRoot = root, oldScoped = scoped, old = sounds, oldCols = collections, oldKits = kits
@@ -118,6 +141,13 @@ final class Library: NSObject, NSFilePresenter {
     func read(_ u: URL) throws -> Data {
         var out: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown)), ce: NSError?
         NSFileCoordinator(filePresenter: self).coordinate(readingItemAt: u, options: [.withoutChanges], error: &ce) { x in out = Result { try Data(contentsOf: x) } }
+        if let ce { throw ce }
+        return try out.get()
+    }
+    /// Läser en fil på plats (pluggen avkodar direkt ur den)
+    func with<T>(_ u: URL, _ f: (URL) throws -> T) throws -> T {
+        var out: Result<T, Error> = .failure(CocoaError(.fileReadUnknown)), ce: NSError?
+        NSFileCoordinator(filePresenter: self).coordinate(readingItemAt: u, options: [.withoutChanges], error: &ce) { x in out = Result { try f(x) } }
         if let ce { throw ce }
         return try out.get()
     }
@@ -188,9 +218,9 @@ final class Library: NSObject, NSFilePresenter {
                 if self.waitingFor.isEmpty {
                     self.tell?.cancel(); self.tell = nil; self.pretend = false
                     if self.misses > 0 { self.misses = 0; self.rescanSoon(15) }   // t.ex. utan nät: försök igen
-                    self.load(); DispatchQueue.main.async { self.onChange?() }
+                    self.load(); DispatchQueue.main.async { self.changed() }
                 } else if self.tell == nil {   // visa det som kommit, med jämna mellanrum
-                    let w = DispatchWorkItem { self.tell = nil; self.load(); DispatchQueue.main.async { self.onChange?() } }
+                    let w = DispatchWorkItem { self.tell = nil; self.load(); DispatchQueue.main.async { self.changed() } }
                     self.tell = w; self.q.asyncAfter(deadline: .now() + 1.5, execute: w)
                 }
             }
@@ -223,7 +253,6 @@ final class Library: NSObject, NSFilePresenter {
     }
     private enum Place { case here, away, missing }
     private var pull: Pull?
-    var onPull: (([String: Any]) -> Void)?
     private let looking = DispatchQueue(label: "se.blonda.sounds.looking", qos: .userInitiated)   // att fråga efter en fil kan också vänta på nätet
     private let lane: OperationQueue = { let o = OperationQueue(); o.maxConcurrentOperationCount = 6; o.qualityOfService = .userInitiated; return o }()
     private let cloudLock = NSLock(); private var cloudy = Set<String>()   // självtestet: ljud som låtsas ligga i molnet
@@ -294,7 +323,7 @@ final class Library: NSObject, NSFilePresenter {
     private func say(_ p: Pull, _ now: Bool = false, _ more: [String: Any] = [:]) {
         guard now || Date().timeIntervalSince(p.sent) > 0.15 else { return }; p.sent = Date()
         let o: [String: Any] = ["on": pull === p, "total": p.total, "done": p.done, "failed": p.failed, "missing": p.missing, "left": p.left].merging(more) { $1 }
-        DispatchQueue.main.async { self.onPull?(o) }
+        DispatchQueue.main.async { self.pulled(o) }
     }
     private func finish(_ p: Pull, _ why: String, _ more: [String: Any] = [:]) {
         pull = nil; p.stop(); lane.cancelAllOperations(); say(p, true, more.merging(["why": why]) { $1 })
@@ -380,7 +409,7 @@ final class Library: NSObject, NSFilePresenter {
             let w = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 let a = self.sounds, b = self.collections, c = self.kits; self.load()
-                if !NSDictionary(dictionary: a).isEqual(to: self.sounds) || !NSDictionary(dictionary: b).isEqual(to: self.collections) || !NSDictionary(dictionary: c).isEqual(to: self.kits) { DispatchQueue.main.async { self.onChange?() } }
+                if !NSDictionary(dictionary: a).isEqual(to: self.sounds) || !NSDictionary(dictionary: b).isEqual(to: self.collections) || !NSDictionary(dictionary: c).isEqual(to: self.kits) { DispatchQueue.main.async { self.changed() } }
             }
             self.rescanWork = w; self.q.asyncAfter(deadline: .now() + delay, execute: w)
         }
