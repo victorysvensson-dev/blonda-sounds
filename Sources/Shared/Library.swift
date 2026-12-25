@@ -80,6 +80,7 @@ final class Library: NSObject, NSFilePresenter {
         let content = ((try? fm.contentsOfDirectory(atPath: picked.path)) ?? []).filter { !$0.hasPrefix(".") }
         if !has && !content.isEmpty { target = picked.appendingPathComponent("BLONDA SOUNDS", isDirectory: true) }
         if target.standardizedFileURL == root.standardizedFileURL { if ok { picked.stopAccessingSecurityScopedResource() }; return 0 }
+        stopPull()
         let oldRoot = root, oldScoped = scoped, old = sounds, oldCols = collections, oldKits = kits
         do {
             try fm.createDirectory(at: target, withIntermediateDirectories: true)
@@ -210,6 +211,95 @@ final class Library: NSObject, NSFilePresenter {
         for (p, k) in known where p.hasPrefix(root.path) { l[String(p.dropFirst(root.path.count))] = ["t": k.time, "o": k.o] as [String: Any] }
         if let d = try? JSONSerialization.data(withJSONObject: ["root": root.path, "files": l] as [String: Any]) { try? d.write(to: memory, options: .atomic) }
     }
+
+    // MARK: Sync: hämta hem alla ljud från iCloud, så att de spelas direkt och utan nät
+    private final class Pull {
+        var tried = Set<String>(), total = 0, done = 0, failed = 0, missing = 0, row = 0, left: Int64 = 0, sent = Date.distantPast
+        let lock = NSLock(); private var live: [NSFileCoordinator] = [], over = false
+        var stopped: Bool { lock.lock(); defer { lock.unlock() }; return over }
+        func enter(_ c: NSFileCoordinator) -> Bool { lock.lock(); defer { lock.unlock() }; if over { return false }; live.append(c); return true }
+        func leave(_ c: NSFileCoordinator) { lock.lock(); live.removeAll { $0 === c }; lock.unlock() }
+        func stop() { lock.lock(); over = true; let l = live; lock.unlock(); l.forEach { $0.cancel() } }
+    }
+    private enum Place { case here, away, missing }
+    private var pull: Pull?
+    var onPull: (([String: Any]) -> Void)?
+    private let looking = DispatchQueue(label: "se.blonda.sounds.looking", qos: .userInitiated)   // att fråga efter en fil kan också vänta på nätet
+    private let lane: OperationQueue = { let o = OperationQueue(); o.maxConcurrentOperationCount = 6; o.qualityOfService = .userInitiated; return o }()
+    private let cloudLock = NSLock(); private var cloudy = Set<String>()   // självtestet: ljud som låtsas ligga i molnet
+    private func isCloudy(_ u: URL) -> Bool { guard testing else { return false }; cloudLock.lock(); defer { cloudLock.unlock() }; return cloudy.contains(u.path) }
+    func pretendAway() { guard testing else { return }; let l = Set(sounds.keys.compactMap { url($0)?.path }); cloudLock.lock(); cloudy = l; cloudLock.unlock() }
+
+    private func place(_ u: URL) -> Place {
+        if isCloudy(u) || away(u) { return .away }
+        if fm.fileExists(atPath: u.path) { return .here }
+        return fm.fileExists(atPath: u.deletingLastPathComponent().appendingPathComponent("." + u.lastPathComponent + ".icloud").path) ? .away : .missing
+    }
+    /// Hur många ljud som bara finns i iCloud. Anropas på bibliotekets kö, svarar på en annan.
+    func far(_ answer: @escaping (Int) -> Void) {
+        let l = sounds.keys.compactMap { url($0) }
+        looking.async { answer(l.reduce(0) { $0 + (self.place($1) == .away ? 1 : 0) }) }
+    }
+    func startPull() {
+        guard pull == nil else { return }
+        later = [:]; load()   // det som är nytt från de andra maskinerna ska också med
+        let p = Pull(); pull = p; round(p)
+    }
+    func stopPull() { if let p = pull { finish(p, "stop") } }
+    private func round(_ p: Pull) {
+        guard pull === p else { return }
+        let l = Set(sounds.keys.compactMap { url($0) }).filter { !p.tried.contains($0.path) }
+        looking.async {
+            var away: [(URL, Int64)] = [], missing = 0
+            for u in l where !p.stopped {
+                switch self.place(u) {
+                case .here: break
+                case .missing: missing += 1
+                case .away: var s = stat(); away.append((u, lstat(u.path, &s) == 0 ? Int64(s.st_size) : 0))
+                }
+            }
+            let need = away.reduce(0) { $0 + $1.1 }, home = URL(fileURLWithPath: NSHomeDirectory())
+            let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
+            self.q.async {
+                guard self.pull === p else { return }
+                p.missing = missing
+                if away.isEmpty {
+                    if self.waitingFor.isEmpty { self.finish(p, "done") } else { self.q.asyncAfter(deadline: .now() + 1) { self.round(p) } }   // listan är inte hel än
+                    return
+                }
+                if free > 0, need > free - 200_000_000 { return self.finish(p, "space", ["need": need, "free": free]) }
+                p.total += away.count; p.left += need; self.say(p, true)
+                for (u, size) in away.sorted(by: { $0.1 < $1.1 }) { p.tried.insert(u.path); self.lane.addOperation { self.bring(u, size, p) } }   // de korta först: då går flest att spela snabbt
+            }
+        }
+    }
+    private func bring(_ u: URL, _ size: Int64, _ p: Pull) {
+        var ok = false
+        for i in 0..<2 where !ok && !p.stopped {
+            if i > 0 { Thread.sleep(forTimeInterval: 1.5) }
+            if isCloudy(u) { Thread.sleep(forTimeInterval: 0.15); if !p.stopped { cloudLock.lock(); cloudy.remove(u.path); cloudLock.unlock() } }
+            let c = NSFileCoordinator(filePresenter: self); guard p.enter(c) else { return }
+            var e: NSError?
+            c.coordinate(readingItemAt: u, options: [.withoutChanges], error: &e) { x in autoreleasepool { ok = (try? Data(contentsOf: x)) != nil } }
+            p.leave(c)
+        }
+        q.async {
+            guard self.pull === p else { return }
+            p.left -= size
+            if ok { p.done += 1; p.row = 0 } else { p.failed += 1; p.row += 1 }
+            if p.row >= 12 { return self.finish(p, "net") }   // inget kommer fram: troligen inget nät
+            if p.done + p.failed >= p.total { self.say(p, true); self.round(p) } else { self.say(p) }
+        }
+    }
+    private func say(_ p: Pull, _ now: Bool = false, _ more: [String: Any] = [:]) {
+        guard now || Date().timeIntervalSince(p.sent) > 0.15 else { return }; p.sent = Date()
+        let o: [String: Any] = ["on": pull === p, "total": p.total, "done": p.done, "failed": p.failed, "missing": p.missing, "left": p.left].merging(more) { $1 }
+        DispatchQueue.main.async { self.onPull?(o) }
+    }
+    private func finish(_ p: Pull, _ why: String, _ more: [String: Any] = [:]) {
+        pull = nil; p.stop(); lane.cancelAllOperations(); say(p, true, more.merging(["why": why]) { $1 })
+    }
+
     static func good(_ id: String) -> Bool { !id.isEmpty && id.count < 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
 
     // MARK: ljuden

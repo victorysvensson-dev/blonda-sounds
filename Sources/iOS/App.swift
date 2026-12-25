@@ -64,6 +64,13 @@ final class PageController: UIViewController, Platform, UIDocumentPickerDelegate
         if let u = c?.url { UIApplication.shared.open(u) }
     }
 
+    private var task = UIBackgroundTaskIdentifier.invalid
+    func awake(_ on: Bool) {   // skärmen släcks inte medan ljuden hämtas, och lämnar man appen får den en stund till
+        UIApplication.shared.isIdleTimerDisabled = on
+        if on, task == .invalid { task = UIApplication.shared.beginBackgroundTask { [weak self] in self?.rest() } } else if !on { rest() }
+    }
+    private func rest() { if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid } }
+
     // MARK: dra ut: sidan säger vilket ljud fingret ligger på, och långtrycket lyfter just den filen
     func startDrag(_ file: URL?, title: String) { ready = file.map { ($0, title) } }
     func dragInteraction(_ i: UIDragInteraction, itemsForBeginning s: any UIDragSession) -> [UIDragItem] {

@@ -59,6 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     }
     func reveal(_ folder: URL) { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
 
+    private var busy: NSObjectProtocol?
+    func awake(_ on: Bool) {   // datorn somnar inte och appen saktas inte ner medan ljuden hämtas
+        if on, busy == nil { busy = ProcessInfo.processInfo.beginActivity(options: [.userInitiated], reason: "Downloading sounds") } else if !on, let b = busy { ProcessInfo.processInfo.endActivity(b); busy = nil }
+    }
+
     // MARK: dra ut: filen själv, så att Finder, Logic och Live tar emot den som vilken ljudfil som helst
     func startDrag(_ file: URL?, title: String) {
         guard let e = web.last, let file else { host.js("window.soundsDragEnd&&soundsDragEnd()"); return }

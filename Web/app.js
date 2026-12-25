@@ -1,6 +1,6 @@
 {
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.14.1";
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.15.0";
 const S = { all: [], cols: [], kits: [], kit: null, nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
 const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {}, crop: null }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -11,7 +11,7 @@ const nat = async (c, o = {}) => { if (!WR.has(c)) return H.postMessage({ c, ...
 const send = async (blob) => { const t = uid(); for (let i = 0; i < Math.max(1, blob.size); i += 3e6) { const d = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob.slice(i, i + 3e6)); }); await nat("chunk", { t, d }); } return t; };
 const natPut = async (m, blob) => { wr++; wn++; try { return await natPut1(m, blob); } finally { wn--; } };   // hela vägen räknas som "sparas", även medan filen skickas i bitar
 const natPut1 = async (m, blob) => { if (m.id === "_cols") return nat("cols", { json: JSON.stringify(m.cols) }); const { like, ...a } = m, ext = blob ? extOf(blob) : (m.file || "").match(/\.[^.\/]+$/)?.[0] || ".wav", o = { id: m.id, want: `${m.type}/${clean(m.name)}${ext}`, json: JSON.stringify(a) }; if (blob) o.t = await send(blob); m.file = await nat("put", o); };
-const natFile = async (k) => { const o = k.endsWith(":o"), id = o ? k.slice(0, -2) : k, r = await fetch(`/__${o ? "orig" : "lib"}/${id}`); if (!r.ok) return undefined; const b = await r.blob(), e = (S.all.find((m) => m.id === id)?.file || ".wav").match(/\.[^.\/]+$/)?.[0] || ".wav"; return new File([b], id + (o ? "." + ({ "audio/aiff": "aif", "audio/x-aiff": "aif", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/flac": "flac", "audio/x-flac": "flac" }[b.type] || "wav") : e), { type: b.type }); };
+const natFile = async (k) => { const o = k.endsWith(":o"), id = o ? k.slice(0, -2) : k, r = await fetch(`/__${o ? "orig" : "lib"}/${id}`); if (!r.ok) return undefined; const b = await r.blob(); if (S.far && !S.pull) far(3000); const e = (S.all.find((m) => m.id === id)?.file || ".wav").match(/\.[^.\/]+$/)?.[0] || ".wav"; return new File([b], id + (o ? "." + ({ "audio/aiff": "aif", "audio/x-aiff": "aif", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/flac": "flac", "audio/x-flac": "flac" }[b.type] || "wav") : e), { type: b.type }); };
 
 // ---- lagring: allt ligger i webbläsaren (IndexedDB). Går den inte att öppna fungerar allt, men bara tills sidan stängs.
 let db = null; const mem = new Map();
@@ -424,7 +424,7 @@ async function merge(l, j) {
   } catch { toast("That library file could not be read"); } busy = false;
 }
 async function libInfo() {
-  if (H) { APP = await nat("info"); $("#li").textContent = `${S.all.length} ${S.all.length === 1 ? "sound" : "sounds"} in ${APP.folder}.` + (APP.icloud ? " Synced by iCloud." : ""); $("#lf").hidden = $("#lr").hidden = false; $("#lt").textContent = APP.icloud ? "Your library is in iCloud Drive. Choose the same folder on your other machines and they stay in sync by themselves." : "To sync your machines, choose a folder in iCloud Drive here, and the same folder on the others. Your sounds are copied there. The old folder is left as it is."; }
+  if (H) { APP = await nat("info"); $("#li").textContent = `${S.all.length} ${S.all.length === 1 ? "sound" : "sounds"} in ${APP.folder}.` + (APP.icloud ? " Synced by iCloud." : "") + (S.far ? ` ${S.far} not downloaded to ${HERE()} yet: press Sync.` : ""); $("#lf").hidden = $("#lr").hidden = false; $("#lt").textContent = APP.icloud ? "Your library is in iCloud Drive. Choose the same folder on your other machines and they stay in sync by themselves." : "To sync your machines, choose a folder in iCloud Drive here, and the same folder on the others. Your sounds are copied there. The old folder is left as it is."; }
   const n = S.all.length, nav = $(".n.on span")?.textContent; let use = 0; try { use = (await navigator.storage.estimate()).usage || 0; } catch {}
   if (!H) $("#li").textContent = db ? `${n} ${n === 1 ? "sound" : "sounds"} saved in this browser${use > 1e5 && n ? ", " + mb(use) : ""}.` : "This window can't keep sounds after you close it. Open the page in your browser, or save the library file."; const v = S.nav !== "all" && cur.length && !S.sim; $("#l2").hidden = !v; if (v) $("#l2").textContent = `Save only ${nav}`;
 }
@@ -503,8 +503,18 @@ async function fresh() { for (let i = 0; i < 60; i++) { if (!wn) { const k = wr,
 async function reload(all) {
   const r = await fresh(); if (!r) return; S.wait = r.waiting || 0; const l = JSON.parse(r.sounds), at = new Map(S.all.map((m) => [m.id, m])); S.cols = JSON.parse(r.cols); S.kits = JSON.parse(r.kits || "[]").map((k) => kits.tidy(k)).filter(Boolean); let again = null;
   S.all = l.filter((m) => Array.isArray(m.vec) && m.name).map((m) => { const h = all ? null : at.get(m.id); if (!h) return m; if ((h.v || 0) !== (m.v || 0)) { cache.delete(m.id); if (S.sel === h) again = h; } for (const k of Object.keys(h)) if (!(k in m)) delete h[k]; return Object.assign(h, m); });
-  if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel(); syncing();
+  if (all) cache.clear(); if (S.sel && !S.all.includes(S.sel)) { stop(); S.sel = null; } if (S.sim && !S.all.includes(S.sim)) S.sim = null; if (again && !dirty()) { S.sel = null; select(again); } draw(); if (!isEd()) panel(); syncing(); far();
 }
+// ---- Sync: hämtar hem alla ljud från iCloud, så att de spelas direkt. Library.swift gör jobbet och berättar hur det går.
+const HERE = () => ({ mac: "this Mac", ipad: "this iPad", iphone: "this iPhone" })[APP?.platform] || "this device", sn = (n) => `${n} ${n === 1 ? "sound" : "sounds"}`;
+let farT = 0; const far = (ms = 700) => { if (!H) return; clearTimeout(farT); farT = setTimeout(async () => { try { S.far = await nat("far"); } catch {} dl(); }, ms); };
+function dl() { const b = $("#dl"), p = S.pull; b.hidden = !H; b.classList.toggle("on", !!p); b.classList.toggle("far", S.far > 0); const n = p ? p.total ? Math.floor((p.done + p.failed) / p.total * 100) : 0 : 0; b.style.setProperty("--p", n + "%"); b.querySelector("span").textContent = p ? n + "%" : S.far ? "Sync " + S.far : "Sync"; b.title = p ? `${p.done} of ${p.total} downloaded, ${mb(p.left)} left. Press to stop.` : S.far ? `${sn(S.far)} only in iCloud. Press to download.` : "Get everything from iCloud"; b.setAttribute("aria-label", b.title); }
+let told = false; window.soundsPull = (p) => {
+  const all = S.all.length; if (p.on) { S.pull = p; dl(); if (!told && p.total) { told = true; toast(`Downloading ${sn(p.total)}, ${mb(p.left)}. Keep the app open. Press the button again to stop.`, null, 9000); } return; }
+  S.pull = null; dl(); far(0); const bad = p.failed ? `${sn(p.failed)} could not be downloaded. Press Sync to try again.` : "", gone = p.missing ? ` ${sn(p.missing)} not uploaded from your other machine yet.` : "";
+  toast(p.why === "stop" ? `Stopped. ${sn(p.done)} downloaded.` : p.why === "net" ? "The sounds could not be downloaded. Check the internet connection and press Sync again." : p.why === "space" ? `Not enough space: the sounds need ${mb(p.need)} and ${mb(p.free)} is free.` : bad ? bad + gone : gone ? `${sn(Math.max(0, all - p.missing))} on ${HERE()}.` + gone : `All ${sn(all)} are on ${HERE()}.` + (APP?.icloud || p.total ? "" : " To sync your machines, choose a folder in iCloud Drive under Library."), null, 9000);
+};
+$("#dl").onclick = async () => { if (S.pull) return nat("pull", { on: false }); told = false; S.pull = { total: 0, done: 0, failed: 0, left: 0 }; dl(); try { await nat("pull", { on: true }); } catch (e) { S.pull = null; dl(); toast("Could not sync: " + (e.message || e)); } };
 // ljuden kommer efter hand när mappen ligger i iCloud
 function syncing() { const x = $("#ts"), t = x.querySelector("span"), mine = t.textContent.startsWith("Getting sounds"); if (S.wait > 0 && S.all.length && (x.hidden || mine)) toast(`Getting sounds from iCloud, ${S.wait} left`, null, 20000); else if (!S.wait && mine) x.hidden = true; }
 let late = 0; window.soundsChanged = () => { clearTimeout(late); if (busy) { late = setTimeout(soundsChanged, 400); return; } reload(); };   // mitt i något: strax efter i stället, aldrig glömt

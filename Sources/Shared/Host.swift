@@ -9,6 +9,7 @@ protocol Platform: AnyObject {
     func pickLibrary(done: @escaping (URL?) -> Void)                // välj mapp för biblioteket
     func startDrag(_ file: URL?, title: String)                     // Mac: börja dra nu. iPad: det som dras vid nästa långtryck
     func reveal(_ folder: URL)
+    func awake(_ on: Bool)                                          // håll igång medan ljuden hämtas
 }
 
 /// Sidan (Web/) i en webbvy, serverad från appen som sounds://app/, och bryggan mellan sidan och disken.
@@ -39,6 +40,10 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         web = w; w.navigationDelegate = self; w.isInspectable = true
         try? FileManager.default.removeItem(at: temp)
         lib.onChange = { [weak self] in self?.js("window.soundsChanged&&soundsChanged()") }
+        lib.onPull = { [weak self] o in
+            guard let self, let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return }
+            self.platform?.awake(o["on"] as? Bool ?? false); self.js("window.soundsPull&&soundsPull(\(s))")
+        }
         lib.q.async { self.lib.open() }   // sidan väntar aldrig på biblioteket: det kan ligga i iCloud och behöva hämtas
         w.load(URLRequest(url: URL(string: "sounds://app/index.html")!))
     }
@@ -93,6 +98,9 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
             if m["quick"] as? Bool == true { return replyHandler(["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "selftest": selfTest], nil) }
             work { ["platform": name, "version": i["CFBundleShortVersionString"] ?? "", "build": i["CFBundleVersion"] ?? "", "folder": self.folderText(name), "icloud": self.lib.inCloud, "standard": self.lib.isDefault, "lost": self.lib.lost, "selftest": self.selfTest] as [String: Any] }
         case "pretend": work { self.lib.pretendCloud(); return nil }
+        case "pretendaway": work { self.lib.pretendAway(); return nil }
+        case "far": lib.q.async { self.lib.far { n in DispatchQueue.main.async { replyHandler(n, nil) } } }
+        case "pull": work { if m["on"] as? Bool == true { self.lib.startPull() } else { self.lib.stopPull() }; return nil }
         case "index":
             work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["waiting": self.lib.waitingFor.count, "sounds": try j(Array(self.lib.sounds.values)), "kits": try j(Array(self.lib.kits.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
         case "chunk":   // en bit av en fil som är på väg in: base64

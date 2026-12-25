@@ -2,6 +2,9 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.15.0
+- Sync: ny knapp uppe till höger som läser om biblioteket och hämtar hem alla ljud från iCloud, så att de spelas direkt och utan nät. Siffran på knappen är hur många ljud som bara finns i iCloud. Under hämtningen visar den procent; tryck igen för att stoppa. Skärmen hålls vaken så länge.
+
 ## 0.14.1
 - De levande bilderna är lättare att rita (färre färgbyten per bild) och gamla ritytor släpps direkt.
 
