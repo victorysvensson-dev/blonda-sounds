@@ -98,7 +98,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PlugView
           NSExtensionAttributes:
             AudioComponents:
-              - { type: aumu, subtype: Snds, manufacturer: Blnd, name: "BLONDA: SOUNDS", description: Your own sound library as an instrument, version: 1, sandboxSafe: true, tags: [Sampler, Drums] }
+              - { type: aumu, subtype: Snds, manufacturer: Blnd, name: "BLONDA: SOUNDS", description: Your own sound library as an instrument, version: 4096, sandboxSafe: true, tags: [Sampler, Drums] }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: se.blonda.sounds.plug
@@ -136,7 +136,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PlugView
           NSExtensionAttributes:
             AudioComponents:
-              - { type: aumu, subtype: Snds, manufacturer: Blnd, name: "BLONDA: SOUNDS", description: Your own sound library as an instrument, version: 1, sandboxSafe: true, tags: [Sampler, Drums] }
+              - { type: aumu, subtype: Snds, manufacturer: Blnd, name: "BLONDA: SOUNDS", description: Your own sound library as an instrument, version: 4096, sandboxSafe: true, tags: [Sampler, Drums] }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: se.blonda.sounds.plug
