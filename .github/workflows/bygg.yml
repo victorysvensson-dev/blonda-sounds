@@ -6,11 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       bara_mac: { description: "ja = testa och ladda bara upp Mac (när iPhone/iPad redan är uppe)", default: "" }
+      bara_ios: { description: "ja = testa och ladda bara upp iPhone/iPad", default: "" }
       ladda_ios: { description: "ja = ladda bara upp iPhone/iPad (bara när samma kod redan har klarat testerna)", default: "" }
 permissions:
   contents: write
 concurrency:
-  group: bygg-${{ github.ref }}-${{ inputs.ladda_ios }}-${{ inputs.bara_mac }}
+  group: bygg-${{ github.ref }}-${{ inputs.ladda_ios }}-${{ inputs.bara_mac }}-${{ inputs.bara_ios }}
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +32,7 @@ jobs:
 
   mac:
     needs: sida
-    if: ${{ inputs.ladda_ios != 'ja' }}
+    if: ${{ inputs.ladda_ios != 'ja' && inputs.bara_ios != 'ja' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

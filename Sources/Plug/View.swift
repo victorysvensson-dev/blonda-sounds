@@ -34,7 +34,7 @@ final class PlugView: AUViewController, AUAudioUnitFactory {
         view = v; preferredContentSize = CGSize(width: 1080, height: 700)
     }
     override func viewDidLoad() {
-        super.viewDidLoad(); addChild(page); let p = page.view; p.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(p)
+        super.viewDidLoad(); addChild(page); guard let p = page.view as Optional else { return }; p.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(p)
         NSLayoutConstraint.activate([p.leadingAnchor.constraint(equalTo: view.leadingAnchor), p.trailingAnchor.constraint(equalTo: view.trailingAnchor), p.topAnchor.constraint(equalTo: view.topAnchor), p.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
         #if os(iOS)
         page.didMove(toParent: self)
