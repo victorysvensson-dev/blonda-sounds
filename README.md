@@ -2,6 +2,11 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.16.1
+- Spelar man en pad visas dess ljud längst ner, med namn, vågform och en markör som följer ljudet, även med ändrad Pitch. Edit, Enhance, Info och Export gäller då det ljudet. I Chop står loopen kvar.
+- Den gula raden i listan är fortfarande det ljud man har valt i biblioteket, och det är det som Assign, Add sound och Chop loop använder.
+- Stående läge: biblioteket ligger överst och kitet under. Rec är en ikon där, så att sökrutan får plats.
+
 ## 0.16.0
 - Plugg: BLONDA SOUNDS finns nu som instrument (Audio Unit, AUv3) i Logic Pro, GarageBand, AUM m.fl. på Mac, iPad och iPhone. Den följer med appen och visar samma bibliotek. Första gången väljer man biblioteksmappen, samma som i appen.
 - MIDI: KEYS spelar det valda ljudet över hela klaviaturen (rot på ljudets egen ton om den är säker, annars C3), PADS spelar ett kit på C1–D#2 (36–51). Anslagskänslighet, pitch bend (två halvtoner), sustainpedal, mono, one-shot/hold/loop. Volume, Attack, Release och Tune går att automatisera. Lock håller kvar det MIDI spelar medan man bläddrar.

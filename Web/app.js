@@ -1,6 +1,6 @@
 {
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.16.0";
+const ic = (n) => `<svg class="i"><use href="#s-${n}"/></svg>`, VER = "0.16.1";
 const S = { all: [], cols: [], kits: [], kit: null, nav: "all", kind: "", view: "list", sim: null, sel: null, tab: "", loop: true, show: 150, e: null, undo: [], cuts: [], buf: null, v: { a: 0, b: 1 }, mod: "eq", nd: 2, cmp: false };
 const NEW = () => ({ a: 0, b: 1, fi: 0, fo: 0, gain: 0, pitch: 0, keep: true, rev: false, norm: false, time: 1, fx: {}, crop: null }), isEd = () => S.tab === "edit" || S.tab === "fx", dirty = () => JSON.stringify(S.e) !== JSON.stringify(NEW());
 const len = (t) => t < 10 ? t.toFixed(2) + " s" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -36,7 +36,7 @@ let asked = 0;
 async function play(m) { ctx(); const k = ++asked; try { const b = await buffer(m); if (k !== asked) return; const o = S.sel === m && S.buf ? isEd() ? await out() : S.buf : b; if (k !== asked || !o) return; start(o, m.id, S.loop && m.kind === "loop"); } catch { toast("Could not play this sound"); } }
 function toggle(m) { if (now && now.id === m.id) stop(); else play(m); }
 function marks() { $$(".r").forEach((r) => { const p = !!now && now.id === r.dataset.id; if (p !== r.classList.contains("pl")) { r.classList.toggle("pl", p); r.querySelector("use").setAttribute("href", p ? "#s-stop" : "#s-play"); } }); const p = !!now && !!S.sel && now.id === S.sel.id; $("#pb").classList.toggle("on", p); $("#pb use").setAttribute("href", p ? "#s-stop" : "#s-play"); rail(); wave(); if (S.view === "map") map(); }
-let raf = 0; const tick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (now) { wave(); if (S.tab === "fx") vloop(); tick(); } }); };
+let raf = 0; const tick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (now || pn) { wave(); if (S.tab === "fx") vloop(); tick(); } }); };
 
 // ---- prickar
 const css = (n) => { const e = tick.p || (tick.p = document.body.appendChild(Object.assign(document.createElement("i"), { hidden: true }))); e.style.color = `var(${n})`; return getComputedStyle(e).color; };
@@ -72,12 +72,12 @@ function nav() {
   if (typing !== null) { $("#nc").value = typing; $("#nc").focus(); }
 }
 function rows() {
-  cur = list(); const has = S.all.length > 0;
+  cur = list(); const has = S.all.length > 0, pk0 = picked();
   $("#em").hidden = has; $("#em h1").textContent = S.wait ? "Getting your sounds" : "Your sounds go here"; $("#em p").textContent = S.wait ? "Your library is being opened" + (S.wait > 0 ? ` from iCloud, ${S.wait} left.` : ".") + " The first time can take a while." : EMP; $("#em .bs").hidden = !!S.wait; if (plug.ON && !S.wait) { const f = APP?.standard; $("#em h1").textContent = f ? "Open your library" : "No sounds here yet"; $("#em p").textContent = f ? "Choose the BLONDA SOUNDS folder, the same one as in the app. You only do this once." : "Add sounds in the BLONDA SOUNDS app, or here."; $("#em .bs").hidden = !f; $("#ea").textContent = "Choose folder"; } $("#fl").hidden = !has; $("#ls").hidden = !has || S.view !== "list"; $("#map").hidden = $("#mt").hidden = !has || S.view !== "map";
   $("#fo").hidden = S.nav[0] !== "c"; $("#sim").hidden = !S.sim; if (S.sim) $("#sim b").textContent = S.sim.name;
   $$("[data-kind]").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.kind)); $$("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
   const so = $("#so").value, h = (k, t, c = "") => `<button class="${c}${so === k ? " on" : ""}" data-so="${k}">${t}</button>`;
-  $("#ls").innerHTML = (cur.length ? `<div id="lh"><span></span>${h("name", "Name")}${h("new", "Newest first")}${h("type", "Type", "t")}${h("key", "Key")}${h("bpm", "Bpm")}${h("dur", "Length", "l")}</div>` : "") + cur.slice(0, S.show).map((m) => `<div class="r${S.sel === m ? " on" : ""}" data-id="${m.id}"${APP && APP.platform !== "mac" ? "" : ` draggable="true"`}><button class="ib" data-a="play" aria-label="Play ${esc(m.name)}">${ic("play")}</button><div><div class="nm">${esc(m.name)}</div><div class="su">${S.sim ? m.like + " % alike " : ""}<span class="ab">${esc(about(m))} </span>${esc(m.tags.join(", "))}</div></div>${spark(m)}<span class="m t">${esc(m.type)}</span><span class="m">${esc(tone(m))}</span><span class="m">${m.bpm ? Math.round(m.bpm) : ""}</span><span class="m l">${len(m.dur)}</span><button class="ib" data-a="sim" aria-label="Find similar" title="Find similar">${ic("sim")}</button><button class="ib fv${m.fav ? " on" : ""}" data-a="fav" aria-label="Favourite" aria-pressed="${!!m.fav}" title="Favourite">${ic("fav")}</button></div>`).join("") + (cur.length > S.show ? `<div style="padding:12px 16px"><button class="k" data-a="more">Show more (${cur.length - S.show})</button></div>` : "") + (has && !cur.length ? `<p style="padding:20px 16px;margin:0;color:var(--mute)">No sounds match. <button data-a="clr" style="text-decoration:underline">Clear filters</button></p>` : "");
+  $("#ls").innerHTML = (cur.length ? `<div id="lh"><span></span>${h("name", "Name")}${h("new", "Newest first")}${h("type", "Type", "t")}${h("key", "Key")}${h("bpm", "Bpm")}${h("dur", "Length", "l")}</div>` : "") + cur.slice(0, S.show).map((m) => `<div class="r${pk0 === m ? " on" : ""}" data-id="${m.id}"${APP && APP.platform !== "mac" ? "" : ` draggable="true"`}><button class="ib" data-a="play" aria-label="Play ${esc(m.name)}">${ic("play")}</button><div><div class="nm">${esc(m.name)}</div><div class="su">${S.sim ? m.like + " % alike " : ""}<span class="ab">${esc(about(m))} </span>${esc(m.tags.join(", "))}</div></div>${spark(m)}<span class="m t">${esc(m.type)}</span><span class="m">${esc(tone(m))}</span><span class="m">${m.bpm ? Math.round(m.bpm) : ""}</span><span class="m l">${len(m.dur)}</span><button class="ib" data-a="sim" aria-label="Find similar" title="Find similar">${ic("sim")}</button><button class="ib fv${m.fav ? " on" : ""}" data-a="fav" aria-label="Favourite" aria-pressed="${!!m.fav}" title="Favourite">${ic("fav")}</button></div>`).join("") + (cur.length > S.show ? `<div style="padding:12px 16px"><button class="k" data-a="more">Show more (${cur.length - S.show})</button></div>` : "") + (has && !cur.length ? `<p style="padding:20px 16px;margin:0;color:var(--mute)">No sounds match. <button data-a="clr" style="text-decoration:underline">Clear filters</button></p>` : "");
   marks(); dock(); rail(); kits.draw(); if (S.view === "map") map(); empty();
 }
 function dock() { const m = S.sel; $("#dk").hidden = !m; if (!m) return; $("#dn b").textContent = m.name; $("#dn span").textContent = about(m); $("#lp").style.color = S.loop ? "var(--a)" : ""; $("#lp").setAttribute("aria-pressed", S.loop); $$("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.tab)); const big = isEd() || S.tab === "chop"; $("#wb").classList.toggle("big", big); $("#dk").classList.toggle("fx", S.tab === "fx"); $("#dk").classList.toggle("open", !!S.tab); if (!big) S.v = { a: 0, b: 1 }; kits.sync(); wave(); }
@@ -94,6 +94,7 @@ function wave() {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.drawImage(pic.o, 0, 0); g.scale(dp, dp);
   let tid = 0;
   if (now && b && now.id === S.sel.id) { let t = pos(); t = now.loop ? t % now.d : Math.min(t, now.end); tid = t; let f = t / now.d; if (isEd()) { f = Math.min(1, t / (rend?.body || now.d)); f = S.e.a + (S.e.rev ? 1 - f : f) * (S.e.b - S.e.a); } const x = (f - S.v.a) / span() * w; if (x >= 0 && x <= w) { g.fillStyle = css("--a"); g.fillRect(x - .75, 0, 1.5, h); g.beginPath(); g.moveTo(x - 5, 0); g.lineTo(x + 5, 0); g.lineTo(x, 6); g.fill(); } }
+  else if (!now && pn && b && pn.id === S.sel.id && !S.e.crop) { tid = padPos(); const x = (tid / pn.v.s.buffer.duration - S.v.a) / span() * w; if (x >= 0 && x <= w) { g.fillStyle = css("--a"); g.fillRect(x - .75, 0, 1.5, h); g.beginPath(); g.moveTo(x - 5, 0); g.lineTo(x + 5, 0); g.lineTo(x, 6); g.fill(); } }
   const e = S.e, d = isEd() && b ? rend && rend.s === S.sel ? rend.b.duration : (e.b - e.a) * b.duration * factor() : b ? b.duration : S.sel.dur, mm = (v, q) => Math.floor(v / 60) + ":" + (v % 60).toFixed(q).padStart(q + 3 - !q, "0"), tx = mm(tid, 1) + " / " + mm(d, 1); if (wave.t !== tx) { wave.t = tx; $("#tm").innerHTML = tx.replace("/", "<i>/") + "</i>"; }
 }
 function still(g, w, h, dp) {
@@ -157,10 +158,16 @@ $("#map").onpointermove = (e) => { if (!dn) return; const m = near(e); if (m && 
 
 // ---- välja, redigera
 const stash = new Map();   // osparade ändringar följer med ljudet när man bläddrar vidare och tillbaka
-async function select(m) {
-  plug.sound(m); if (S.sel === m) return; if (S.sel && dirty()) stash.set(S.sel.id, { e: S.e, undo: S.undo, v: S.sel.v }); const old = stash.get(m.id); stash.delete(m.id);
+// Ett ljud som spelas på en pad visas längst ner (pad = true), men listans gula rad står kvar: den säger vad Assign och Add sound lägger på en pad.
+const picked = () => S.all.find((m) => m.id === S.from) || S.sel, glow = () => $$(".r").forEach((r) => r.classList.toggle("on", r.dataset.id === picked()?.id));
+let pn = null;   // padden som låter: { id, v, h, p } där p är hur långt den har kommit i ljudet. Farten läses hela tiden, för Pitch går att vrida på medan den låter
+function padShow(m, v) { if (S.tab === "chop") return; pn = { id: m.id, v, h: v.c.currentTime, p: 0 }; select(m, true); tick(); }
+function padEnd(v) { if (pn?.v === v) { pn = null; wave(); } }
+function padPos() { const h = heard(), s = pn.v.s; if (h > pn.h) { pn.p += (h - pn.h) * s.playbackRate.value; pn.h = h; } const d = s.buffer.duration; return s.loop ? pn.p % d : Math.min(pn.p, d); }
+async function select(m, pad) {
+  if (!pad) { S.from = m.id; glow(); } plug.sound(m); if (S.sel === m) return; if (S.sel && dirty()) stash.set(S.sel.id, { e: S.e, undo: S.undo, v: S.sel.v }); const old = stash.get(m.id); stash.delete(m.id);
   S.sel = m; S.cmp = false; S.e = NEW(); S.undo = []; if (old && old.v === m.v) { S.e = old.e; S.undo = old.undo; } S.cuts = []; au = null; S.buf = null; S.v = { a: 0, b: 1 }; pk = null; rend = null;
-  $$(".r").forEach((r) => r.classList.toggle("on", r.dataset.id === m.id)); dock(); panel();
+  glow(); dock(); panel();
   try { const b = await buffer(m); if (S.sel !== m) return; S.full = S.buf = b; if (S.e.crop) cropped(); if (S.tab === "chop") cut("auto"); if (isEd()) { out(); vals(); } wave(); } catch { toast("Could not read this sound"); }
 }
 // Det färdiga ljudet räknas fram en gång per inställning. Utan ENHANCE sker det direkt; med ENHANCE i bakgrunden, och null betyder att inställningen hann ändras.
@@ -319,7 +326,7 @@ $("#pn").addEventListener("click", async (e) => {
 });
 const after = (m, x) => ({ key: shift(m.key, x.pitch), bpm: m.bpm ? Math.round(m.bpm / x.time / (x.keep ? 1 : Math.pow(2, -x.pitch / 12)) * 10) / 10 : 0 });
 // ersätter ljudet i en rad med nytt ljud; namn, typ, taggar och samlingar är kvar
-async function swap(m, blob, b, ch) { const { type, key, bpm, kind, guess, note, chord, chords, est, ...a } = DSP.analyse(b, ""); if (!H) await putFile(m.id, blob); Object.assign(m, a, ch, { v: (m.v || 0) + 1 }); { const k = m.key, g = m.guess.key; m.guess.key = false; listen(m, b); if (k || !m.key) { m.key = k; m.guess.key = g; } } await put(m, H ? blob : undefined); cache.delete(m.id); const o = ready.get(m.id); if (o) { URL.revokeObjectURL(o.url); ready.delete(m.id); } if (S.sel === m) { S.sel = null; select(m); } draw(); }
+async function swap(m, blob, b, ch) { const { type, key, bpm, kind, guess, note, chord, chords, est, ...a } = DSP.analyse(b, ""); if (!H) await putFile(m.id, blob); Object.assign(m, a, ch, { v: (m.v || 0) + 1 }); { const k = m.key, g = m.guess.key; m.guess.key = false; listen(m, b); if (k || !m.key) { m.key = k; m.guess.key = g; } } await put(m, H ? blob : undefined); cache.delete(m.id); const o = ready.get(m.id); if (o) { URL.revokeObjectURL(o.url); ready.delete(m.id); } if (S.sel === m) { S.sel = null; select(m, picked() !== m); } draw(); }
 async function overwrite(m) {
   S.cmp = false; const b = await out(), x = S.e; if (!b || S.sel !== m) return; stop();
   try { const old = await file(m.id), had = m.o, was = { key: m.key, bpm: m.bpm, o: had }; if (!had) { await putFile(m.id + ":o", old); } await swap(m, DSP.wav(b), b, { ...after(m, x), o: had || { key: m.key, bpm: m.bpm } });
@@ -472,16 +479,16 @@ addEventListener("keydown", (e) => { if (/INPUT|SELECT/.test(e.target.tagName) &
 
 // ---- kits (kit.js) och inspelning (rec.js)
 const plug = PLUG({ $, S, H, nat, toast, esc, uid, ctx, stop, buffer, select, kits: () => kits });
-const kits = KITS({ opened: (k) => plug.kit(k), saved: (k) => plug.saved(k), drawn: () => plug.light(), chop: () => chopTo(S.sel), $, S, H, nat, toast, esc, uid, ctx, stop, buffer, put, draw, nav, ic, kb, bar, spark, knobs, clean, saveFile, NEW, own: () => own, hold: (n) => { wr++; wn += n; }, rec: (i) => rec.open(i), edit: (m) => { if (m) { select(m); S.tab = "edit"; } else { S.tab = ""; stop(); } dock(); panel(); } });
+const kits = KITS({ opened: (k) => plug.kit(k), saved: (k) => plug.saved(k), drawn: () => plug.light(), chop: () => chopTo(picked()), picked, padShow, padEnd, closed: () => { pn = null; if (S.sel) { S.from = S.sel.id; glow(); rail(); } }, $, S, H, nat, toast, esc, uid, ctx, stop, buffer, put, draw, nav, ic, kb, bar, spark, knobs, clean, saveFile, NEW, own: () => own, hold: (n) => { wr++; wn += n; }, rec: (i) => rec.open(i), edit: (m) => { if (m) { select(m, true); S.tab = "edit"; } else { S.tab = ""; stop(); } dock(); panel(); } });
 const rec = REC({ $, S, H, nat, toast, len, cv, css, ctx, stop, saved: async (name, blob, pad) => { await add([{ name, blob: new File([blob], name + ".wav"), tag: "Recording" }], false, pad === null ? undefined : ""); const m = S.all.find((x) => x.name === name); if (!m) return; select(m); if (pad !== null && kits.now()) { kits.set(pad, m); return toast(name + " is on pad " + (pad + 1)); } S.tab = "edit"; draw(); panel(); see(); } });
 $("#rc").onclick = $("#r2").onclick = () => rec.open();
 
 // ---- bläddra: pilarna på tangentbordet och remsan på iPhone Duo
 const see = () => S.sel && $(`.r[data-id="${S.sel.id}"]`)?.scrollIntoView({ block: "nearest" });
 function go(m, quiet) { if (!m) return; const i = cur.indexOf(m); if (i >= S.show) { S.show = i + 150; draw(); } select(m); if (!quiet) play(m); see(); rail(); }
-function step(d, quiet) { const i = cur.indexOf(S.sel); go(cur[i < 0 ? 0 : Math.max(0, i + d)], quiet); }
+function step(d, quiet) { const i = cur.indexOf(picked()); go(cur[i < 0 ? 0 : Math.max(0, i + d)], quiet); }
 function rnd() { const l = cur.filter((m) => m !== S.sel); go(l[Math.floor(Math.random() * l.length)]); }
-function rail() { const i = cur.indexOf(S.sel); $("#rn").textContent = cur.length ? `${i < 0 ? "–" : i + 1} / ${cur.length}` : "0"; $("#ru").disabled = i === 0 || !cur.length; $("#rd").disabled = i === cur.length - 1; $("#rr").disabled = cur.length < 2; $("#rf").disabled = $("#rs").disabled = $("#rp").disabled = !S.sel; $("#rf").classList.toggle("on", !!S.sel?.fav); const p = !!now && now.id === S.sel?.id; $("#rp").classList.toggle("on", p); $("#rp use").setAttribute("href", p ? "#s-stop" : "#s-play"); }
+function rail() { const i = cur.indexOf(picked()); $("#rn").textContent = cur.length ? `${i < 0 ? "–" : i + 1} / ${cur.length}` : "0"; $("#ru").disabled = i === 0 || !cur.length; $("#rd").disabled = i === cur.length - 1; $("#rr").disabled = cur.length < 2; $("#rf").disabled = $("#rs").disabled = $("#rp").disabled = !S.sel; $("#rf").classList.toggle("on", !!S.sel?.fav); const p = !!now && now.id === S.sel?.id; $("#rp").classList.toggle("on", p); $("#rp use").setAttribute("href", p ? "#s-stop" : "#s-play"); }
 for (const [id, d] of [["#ru", -1], ["#rd", 1]]) {   // håll inne för att springa genom listan; ljudet hörs när man släpper
   const b = $(id); let t = 0, ran = false, dn = false; const run = () => { ran = true; step(d, true); t = setTimeout(run, 110); }, end = (ok) => { if (!dn) return; dn = false; clearTimeout(t); if (ran) { if (ok && S.sel) play(S.sel); } else if (ok) step(d); };
   b.onpointerdown = (e) => { ctx(); dn = true; ran = false; b.setPointerCapture(e.pointerId); stop(); t = setTimeout(run, 380); }; b.onpointerup = () => end(true); b.onpointercancel = b.onlostpointercapture = () => end(false); b.onclick = (e) => { if (!e.detail) step(d); };
