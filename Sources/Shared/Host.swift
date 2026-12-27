@@ -92,7 +92,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         let str = { (k: String) in m[k] as? String ?? "" }
         /// på bibliotekets kö, med svar på huvudtråden
         func work(_ f: @escaping () throws -> Any?) {
-            lib.q.async { let r = Result { try f() }; DispatchQueue.main.async { if ["put", "del", "cols", "coldel", "kit", "kitdel", "folder"].contains(c) { self.lib.changed(except: self) }; switch r { case .success(let v): replyHandler(v ?? NSNull(), nil); case .failure(let e): replyHandler(nil, e.localizedDescription) } } }
+            lib.q.async { let r = Result { try f() }; DispatchQueue.main.async { if ["put", "del", "cols", "coldel", "kit", "kitdel", "beat", "folder"].contains(c) { self.lib.changed(except: self) }; switch r { case .success(let v): replyHandler(v ?? NSNull(), nil); case .failure(let e): replyHandler(nil, e.localizedDescription) } } }
         }
         func take(_ k: String = "t") throws -> Data? { guard let t = m[k] as? String else { return nil }; guard let d = DispatchQueue.main.sync(execute: { self.uploads.removeValue(forKey: t) }) else { throw CocoaError(.fileReadUnknown) }; return d }
         if let extra, extra(c, m, { self.uploads.removeValue(forKey: $0) }, replyHandler) { return }
@@ -110,7 +110,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         case "far": lib.q.async { self.lib.far { n in DispatchQueue.main.async { replyHandler(n, nil) } } }
         case "pull": work { if m["on"] as? Bool == true { self.lib.startPull() } else { self.lib.stopPull() }; return nil }
         case "index":
-            work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["waiting": self.lib.waitingFor.count, "sounds": try j(Array(self.lib.sounds.values)), "kits": try j(Array(self.lib.kits.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
+            work { let j = { (l: [[String: Any]]) in String(data: try JSONSerialization.data(withJSONObject: l), encoding: .utf8)! }; return ["waiting": self.lib.waitingFor.count, "sounds": try j(Array(self.lib.sounds.values)), "kits": try j(Array(self.lib.kits.values)), "beats": try j(Array(self.lib.beats.values)), "cols": try j(self.lib.collections.values.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })] }
         case "chunk":   // en bit av en fil som är på väg in: base64
             guard let d = Data(base64Encoded: str("d")) else { return replyHandler(nil, "bad data") }
             uploads[str("t"), default: Data()].append(d); replyHandler(nil, nil)
@@ -121,6 +121,7 @@ final class Host: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply,
         case "del": work { self.lib.delete(m["ids"] as? [String] ?? []); return nil }
         case "cols": work { try self.lib.setCollections((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [[String: Any]] ?? []); return nil }
         case "kit": work { try self.lib.setKit((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [String: Any] ?? [:]); return nil }
+        case "beat": work { try self.lib.setBeat((try JSONSerialization.jsonObject(with: Data(str("json").utf8))) as? [String: Any] ?? [:]); return nil }
         case "coldel": work { self.lib.deleteCollection(str("id")); return nil }
         case "kitdel": work { self.lib.deleteKit(str("id")); return nil }
         case "rec":

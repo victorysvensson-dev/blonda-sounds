@@ -16,6 +16,7 @@ function KITS(X) {
   const cell = (i) => P.querySelector(`[data-p="${i}"]`), off = (i, t = .008) => { const v = live.get(i); if (!v) return; live.delete(i); v.g.gain.cancelScheduledValues(v.c.currentTime); v.g.gain.setTargetAtTime(0, v.c.currentTime, t); v.s.stop(v.c.currentTime + t * 8); cell(i)?.classList.remove("hit"); }, hush = () => [...live.keys()].forEach((i) => off(i));
   const down = new Set();
   async function hit(i, vel = 1) {
+    if (X.beat()?.hit(i, vel)) return;   // i Beat spelar paddarna med beatets inställningar
     let p = now()?.pads[i]; if (!p) return; const c = X.ctx(), id = S.kit, snd0 = p.s; X.stop(); down.add(i); if (p.mode === "loop" && live.has(i)) return off(i);
     const b = await load(p); p = now()?.pads[i];   // en omläsning av biblioteket kan ha bytt ut kitet mot en ny kopia: samma ljud på samma pad ska ändå spela
     if (!b || S.kit !== id || p?.s !== snd0 || (p.mode === "hold" && !down.has(i))) return;
@@ -23,7 +24,7 @@ function KITS(X) {
     const s = c.createBufferSource(), g = c.createGain(), n = c.createStereoPanner(); s.buffer = b; s.loop = p.mode === "loop"; s.playbackRate.value = Math.pow(2, p.pit / 12); g.gain.value = Math.pow(10, p.vol / 20) * vel; n.pan.value = p.pan / 100; s.connect(g).connect(n).connect(c.destination); s.start();
     const v = { s, g, n, c }; live.set(i, v); cell(i)?.classList.add("hit"); X.padShow(snd(p), v); s.onended = () => { X.padEnd(v); if (live.get(i) === v) { live.delete(i); cell(i)?.classList.remove("hit"); } };
   }
-  const up = (i) => { down.delete(i); if (now()?.pads[i]?.mode === "hold") off(i); };
+  const up = (i) => { if (X.beat()?.up(i)) return; down.delete(i); if (now()?.pads[i]?.mode === "hold") off(i); };
   // ---- lägga ljud på pads
   function set(i, m, quiet) { const k = now(); if (!k || !m) return; const o = k.pads[i]; off(i); k.pads[i] = o ? { ...o, s: m.id } : pad(m.id); at = i; save(k); draw(); if (!quiet) { X.stop(); hit(i); down.delete(i); } }
   function fill() {
@@ -53,7 +54,7 @@ function KITS(X) {
     if (k.pads[i]) hit(i); pick(i); });
   for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { for (const i of [...down]) up(i); });
   P.addEventListener("input", (e) => { const n = e.target.id.slice(2), k = now(), p = k?.pads[at]; if (e.target.id === "kn2") { k.name = e.target.value.trim() || k.name; save(k); X.nav(); } else if (p && e.target.id.startsWith("k-") && n in T) { p[n] = +e.target.value; const v = live.get(at); if (v) { v.g.gain.value = Math.pow(10, p.vol / 20); v.n.pan.value = p.pan / 100; v.s.playbackRate.value = Math.pow(2, p.pit / 12); } save(k); vals(); } });
-  P.addEventListener("change", (e) => { const k = now(), p = k?.pads[at], v = e.target.value; if (e.target.id === "k-mode" && p) { off(at); p.mode = v; save(k); } if (e.target.id === "k-choke" && p) { p.choke = +v; save(k); } if (e.target.id === "km") { e.target.value = ""; if (v === "fill") fill(); if (v === "chop") X.picked() ? X.chop() : toast("Pick a loop in the list first"); if (v === "copy") { const c = make(k.name + " copy"); c.pads = JSON.parse(JSON.stringify(k.pads)); save(c); draw(); c.pads.forEach((q) => q && load(q)); } if (v === "wav") wavs(k); if (v === "del") drop(k); } });
+  P.addEventListener("change", (e) => { const k = now(), p = k?.pads[at], v = e.target.value; if (e.target.id === "k-mode" && p) { off(at); p.mode = v; save(k); } if (e.target.id === "k-choke" && p) { p.choke = +v; save(k); } if (e.target.id === "km") { e.target.value = ""; if (v === "fill") fill(); if (v === "chop") X.picked() ? X.chop() : toast("Pick a loop in the list first"); if (v === "copy") { const c = make(k.name + " copy"); c.pads = JSON.parse(JSON.stringify(k.pads)); X.beat()?.copied(k.id, c.id); save(c); draw(); c.pads.forEach((q) => q && load(q)); } if (v === "wav") wavs(k); if (v === "del") drop(k); } });
   P.addEventListener("click", (e) => { const d = e.target.closest("[data-k]")?.dataset.k, k = now(), p = k?.pads[at]; if (!d) return; if (d === "x") { put = false; return show(null); } if (d === "add") return X.picked() ? set(at, X.picked()) : toast("Pick a sound in the list first"); if (d === "put") { put = !put; if (put && !X.picked()) toast("Pick a sound in the list, then tap a pad"); return draw(); } if (d === "chop") return X.chop(); if (d === "rec") return X.rec(at); if (d === "clr" && p) { const i = at; off(i); k.pads[i] = null; save(k); draw(); return toast(`Pad ${i + 1} is empty`, () => { k.pads[i] = p; save(k); draw(); }); } if (d === "edit" && snd(p)) { X.edit(editing() ? null : snd(p)); sync(); } });
   P.addEventListener("keydown", (e) => { if (e.target.id === "kn2") { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") e.target.blur(); } else if (e.target.dataset.p && e.key === "Enter") { e.preventDefault(); const i = +e.target.dataset.p; put && X.picked() ? set(i, X.picked()) : now().pads[i] ? hit(i) : pick(i); } });
   // dra ett ljud från listan till en pad
@@ -65,5 +66,5 @@ function KITS(X) {
   X.knobs(P, () => !!now()?.pads[at], () => {}, (el, n) => { el.value = n; });
   // kits ur en fil eller från en annan maskin: bara det som är rimligt släpps in
   const tidy = (k, map = {}) => { if (!k || !/^[a-z0-9]+$/i.test(k.id) || !Array.isArray(k.pads)) return null; const n = (v, a, b) => Math.max(a, Math.min(b, +v || 0)); return { id: k.id, name: String(k.name || "Kit").slice(0, 40), t: +k.t || 0, u: +k.u || 0, pads: Array.from({ length: 16 }, (_, i) => { const p = k.pads[i]; return p && p.s ? { s: String(map[p.s] || p.s), vol: n(p.vol, -36, 12), pit: n(p.pit, -24, 24), pan: n(p.pan, -100, 100), mode: MODES[p.mode] ? p.mode : "shot", choke: n(p.choke, 0, 4) } : null; }) }; };
-  return { make, show, draw, sync, pad, set, hit, up, fill, key, tidy, save, flush, drop, now, live, sel: () => at };
+  return { load, make, show, draw, sync, pad, set, hit, up, fill, key, tidy, save, flush, drop, now, live, sel: () => at };
 }

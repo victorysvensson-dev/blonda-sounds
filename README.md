@@ -2,6 +2,14 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.17.0
+- BEAT: en stegsekvenser där det öppna kitets 16 pads är raderna. Byt mellan SOUNDS och BEAT högst upp. Fyra mönster (A–D) med 1, 2 eller 4 takter, tempo och swing. Tryck sätter eller tar bort ett steg, drag i sidled målar, drag uppåt eller nedåt ändrar värdet: Velocity, Pitch, Chance eller Nudge.
+- Mac och iPad: hela kitet som 16 rader, 16 eller 32 steg, det valda ljudet till höger med liknande ljud att byta till. iPhone Duo och smala fönster: PADS (paddarna bredvid 16 stora steg) eller GRID, där ZOOM gör raden man är på stor.
+- Varje pad har Decay, Punch och Filter i beatet. Tune, Pan och Level är kitets egna.
+- REC skriver det man spelar på paddarna, tangenterna eller via MIDI. ROLL upprepar en pad som hålls. MUTE och UNDO.
+- EXPORT: loopen till biblioteket (exakt längd, det som klingar ut fortsätter i början), WAV, eller MIDI som pluggen spelar med samma kit.
+- Beats sparas i egna filer (_Library/beats) och följer med i iCloud och i biblioteksfilen. Kits är oförändrade. BEAT finns inte i pluggen än.
+
 ## 0.16.1
 - Spelar man en pad visas dess ljud längst ner, med namn, vågform och en markör som följer ljudet, även med ändrad Pitch. Edit, Enhance, Info och Export gäller då det ljudet. I Chop står loopen kvar.
 - Den gula raden i listan är fortfarande det ljud man har valt i biblioteket, och det är det som Assign, Add sound och Chop loop använder.

@@ -5,6 +5,7 @@ import Foundation
 ///   <mapp>/_Library/sounds/<id>.json   allt appen vet om ett ljud, en fil per ljud (så att två maskiner aldrig skriver i samma fil)
 ///   <mapp>/_Library/collections/<id>.json
 ///   <mapp>/_Library/kits/<id>.json     16 pads som pekar på ljudens id
+///   <mapp>/_Library/beats/<id>.json    beatet som hör till kitet med samma id (Web/beat.js)
 ///   <mapp>/_Library/originals/<id>.<ändelse>.orig   första versionen av ett ljud man sparat över (ingen ljudändelse, så att andra appar inte listar den)
 /// Ligger mappen i iCloud Drive sköter iCloud synken. All filtrafik går på en egen kö.
 final class Library: NSObject, NSFilePresenter {
@@ -14,6 +15,7 @@ final class Library: NSObject, NSFilePresenter {
     private(set) var sounds: [String: [String: Any]] = [:]
     private(set) var collections: [String: [String: Any]] = [:]
     private(set) var kits: [String: [String: Any]] = [:]
+    private(set) var beats: [String: [String: Any]] = [:]
     /// I pluggen delar flera fönster på biblioteket: alla som tittar på det får veta när något ändras. Bara på huvudtråden.
     private struct Watcher { weak var who: AnyObject?; let change: () -> Void, pull: ([String: Any]) -> Void }
     private var watchers: [Watcher] = []
@@ -89,7 +91,7 @@ final class Library: NSObject, NSFilePresenter {
     var isDefault: Bool { UserDefaults.standard.data(forKey: Library.key) == nil }
     var inCloud: Bool { root.path.contains("/Mobile Documents/") || fm.isUbiquitousItem(at: root) }
     private func dir(_ s: String) -> URL { root.appendingPathComponent("_Library/" + s, isDirectory: true) }
-    private func prepare() { for d in ["sounds", "collections", "kits", "originals"] { try? fm.createDirectory(at: dir(d), withIntermediateDirectories: true) } }
+    private func prepare() { for d in ["sounds", "collections", "kits", "beats", "originals"] { try? fm.createDirectory(at: dir(d), withIntermediateDirectories: true) } }
 
     /// Byter mapp. Finns redan ett bibliotek där läggs ljuden härifrån till; annars följer allt med. Den gamla mappen lämnas orörd.
     struct Wrong: LocalizedError { let errorDescription: String? = "there is no BLONDA SOUNDS library in it. Choose the same folder as in the app." }
@@ -104,7 +106,7 @@ final class Library: NSObject, NSFilePresenter {
         } else if !has && !content.isEmpty { target = picked.appendingPathComponent("BLONDA SOUNDS", isDirectory: true) }
         if target.standardizedFileURL == root.standardizedFileURL { if ok { picked.stopAccessingSecurityScopedResource() }; return 0 }
         stopPull()
-        let oldRoot = root, oldScoped = scoped, old = sounds, oldCols = collections, oldKits = kits
+        let oldRoot = root, oldScoped = scoped, old = sounds, oldCols = collections, oldKits = kits, oldBeats = beats
         do {
             try fm.createDirectory(at: target, withIntermediateDirectories: true)
             NSFileCoordinator.removeFilePresenter(self)
@@ -114,6 +116,7 @@ final class Library: NSObject, NSFilePresenter {
             let there = { (d: String, id: String) in self.waitingFor.contains(self.dir(d).appendingPathComponent(id + ".json").path) }
             for (_, c) in oldCols { if let id = c["id"] as? String, collections[id] == nil, !there("collections", id) { try writeJSON(c, dir("collections").appendingPathComponent(id + ".json")); collections[id] = c } }
             for (id, k) in oldKits { if there("kits", id) { continue }; if let have = kits[id], num(have["u"]) >= num(k["u"]) { continue }; try setKit(k) }
+            for (id, b) in oldBeats { if there("beats", id) { continue }; if let have = beats[id], num(have["u"]) >= num(b["u"]) { continue }; try setBeat(b) }
             for (id, m) in old {
                 if there("sounds", id) { continue }
                 if let have = sounds[id], num(have["u"]) >= num(m["u"]) { continue }
@@ -130,7 +133,7 @@ final class Library: NSObject, NSFilePresenter {
             NSFileCoordinator.addFilePresenter(self)
             return n
         } catch {
-            root = oldRoot; recalled = ""; sounds = old; collections = oldCols; kits = oldKits
+            root = oldRoot; recalled = ""; sounds = old; collections = oldCols; kits = oldKits; beats = oldBeats
             NSFileCoordinator.addFilePresenter(self)
             if ok { picked.stopAccessingSecurityScopedResource() }
             throw error
@@ -189,7 +192,7 @@ final class Library: NSObject, NSFilePresenter {
         return out
     }
     func load() {
-        recall(); sounds = scan(dir("sounds")); collections = scan(dir("collections")); kits = scan(dir("kits")); keep()
+        recall(); sounds = scan(dir("sounds")); collections = scan(dir("collections")); kits = scan(dir("kits")); beats = scan(dir("beats")); keep()
     }
 
     // MARK: filer som bara finns i iCloud. Att läsa en sådan fil väntar på nätet, så det får aldrig ske på bibliotekets kö.
@@ -226,7 +229,7 @@ final class Library: NSObject, NSFilePresenter {
             }
         }
     }
-    func pretendCloud() { guard testing else { return }; known = [:]; sounds = [:]; collections = [:]; kits = [:]; pretend = true; load() }
+    func pretendCloud() { guard testing else { return }; known = [:]; sounds = [:]; collections = [:]; kits = [:]; beats = [:]; pretend = true; load() }
     /// Det vi läste sist, sparat på enheten, så att biblioteket syns direkt nästa gång.
     private var memory: URL { fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(testing ? "library-test.json" : "library.json") }
     private func recall() {
@@ -389,6 +392,10 @@ final class Library: NSObject, NSFilePresenter {
         guard let id = k["id"] as? String, Library.good(id) else { throw CocoaError(.fileWriteInvalidFileName) }
         try writeJSON(k, dir("kits").appendingPathComponent(id + ".json")); kits[id] = k
     }
+    func setBeat(_ b: [String: Any]) throws {
+        guard let id = b["id"] as? String, Library.good(id) else { throw CocoaError(.fileWriteInvalidFileName) }
+        try writeJSON(b, dir("beats").appendingPathComponent(id + ".json")); beats[id] = b
+    }
     func deleteKit(_ id: String) { guard Library.good(id) else { return }; remove(dir("kits").appendingPathComponent(id + ".json")); kits[id] = nil }
     /// Ljud man drar ut med ändringar som inte är sparade: de får ligga kvar, eftersom Live kan spela dem från den plats de drogs från.
     func export(_ d: Data, name: String) throws -> URL {
@@ -408,8 +415,8 @@ final class Library: NSObject, NSFilePresenter {
             self.rescanWork?.cancel()
             let w = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                let a = self.sounds, b = self.collections, c = self.kits; self.load()
-                if !NSDictionary(dictionary: a).isEqual(to: self.sounds) || !NSDictionary(dictionary: b).isEqual(to: self.collections) || !NSDictionary(dictionary: c).isEqual(to: self.kits) { DispatchQueue.main.async { self.changed() } }
+                let a = self.sounds, b = self.collections, c = self.kits, d = self.beats; self.load()
+                if !NSDictionary(dictionary: a).isEqual(to: self.sounds) || !NSDictionary(dictionary: b).isEqual(to: self.collections) || !NSDictionary(dictionary: c).isEqual(to: self.kits) || !NSDictionary(dictionary: d).isEqual(to: self.beats) { DispatchQueue.main.async { self.changed() } }
             }
             self.rescanWork = w; self.q.asyncAfter(deadline: .now() + delay, execute: w)
         }
