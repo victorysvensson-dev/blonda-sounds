@@ -2,6 +2,10 @@
 
 Ljudbibliotek och ljudeditor för Mac, iPad och iPhone.
 
+## 0.17.1
+- BEAT: håll inne ett steg (eller högerklicka på Mac) och välj 1, 2, 3 eller 4 slag i steget, för snabba fills. Följer med i export och MIDI.
+- Rättat: på iPhone Duo hamnade PLAY i BEAT under klockan. Rättat: med EDIT öppet på Duo låg kitets rattar ovanpå paddarna; nu visas paddarna, och CLOSE EDIT ligger i kitets rubrikrad. ENHANCE får hela ytan där.
+
 ## 0.17.0
 - BEAT: en stegsekvenser där det öppna kitets 16 pads är raderna. Byt mellan SOUNDS och BEAT högst upp. Fyra mönster (A–D) med 1, 2 eller 4 takter, tempo och swing. Tryck sätter eller tar bort ett steg, drag i sidled målar, drag uppåt eller nedåt ändrar värdet: Velocity, Pitch, Chance eller Nudge.
 - Mac och iPad: hela kitet som 16 rader, 16 eller 32 steg, det valda ljudet till höger med liknande ljud att byta till. iPhone Duo och smala fönster: PADS (paddarna bredvid 16 stora steg) eller GRID, där ZOOM gör raden man är på stor.
