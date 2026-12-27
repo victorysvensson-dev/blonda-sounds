@@ -1,0 +1,214 @@
+LOGG börjar lägga in
+LOGG lägga in 1166 ms
+LOGG börjar toner
+LOGG toner 0 ms
+LOGG börjar bit för bit
+LOGG bit för bit 16 ms
+LOGG börjar stor fil
+LOGG stor fil 1121 ms
+LOGG börjar läsa om
+LOGG läsa om 16 ms
+LOGG börjar namnbyte
+LOGG namnbyte 21 ms
+LOGG börjar förbättra och spara över
+LOGG förbättra och spara över 16158 ms
+LOGG börjar truncate
+LOGG truncate 306 ms
+LOGG börjar bläddra
+LOGG bläddra 401 ms
+LOGG börjar kits
+LOGG kits 845 ms
+LOGG börjar mappar
+LOGG mappar 163 ms
+LOGG börjar fälla ihop
+LOGG fälla ihop 2 ms
+LOGG börjar moln
+LOGG moln 1435 ms
+LOGG börjar pluggen
+LOGG plugg {"window":"(1080.0, 700.0)","kept":true,"page":"0.17.1 keys _tone","level":0.3534308473726543,"params":["Volume","Attack","Release","Tune"],"hz":878.5546875,"quiet":0,"found":["SOUNDS 0.17.1"],"after":0}
+LOGG pluggen 2454 ms
+LOGG börjar sync
+LOGG sync 1823 ms
+LOGG börjar kits: vågformen följer padden
+LOGG kits: vågformen följer padden 2738 ms
+LOGG börjar kits: tomma pads
+LOGG kits: tomma pads 15073 ms
+LOGG börjar beat
+LOGG beat 4974 ms
+LOGG börjar Duons kant
+LOGG Duons kant 16654 ms
+LOGG börjar auto chop
+LOGG auto chop 31610 ms
+LOGG börjar levande bilder
+LOGG noise 98209
+LOGG punch 113719
+LOGG reso 129073
+LOGG eq 144129
+LOGG ess 144436
+LOGG comp 159804
+LOGG multi 160815
+LOGG warm 176160
+LOGG width 191389
+LOGG tape 206787
+LOGG room 222470
+LOGG clip 238056
+LOGG limit 253640
+LOGG levande bilder 156194 ms
+LOGG börjar samma höjd
+LOGG samma höjd 31292 ms
+LOGG börjar klocka
+LOGG klocka 2897 ms
+LOGG börjar samtidigt
+LOGG samtidigt 136 ms
+LOGG börjar biblioteksfil
+LOGG biblioteksfil 357 ms
+LOGG börjar ta bort
+LOGG ta bort 41 ms
+LOGG börjar ljud
+LOGG ljud 1562 ms
+SELFTEST-BEGIN
+{
+ "ok": [
+  "18 ljud inlagda (18)",
+  "filer sorterade efter typ (Kick/Kick deep.wav)",
+  "noten hörs (F1)",
+  "ackord hörs (Am)",
+  "filen på disken är exakt den man lade in",
+  "11 MB över bryggan (1059 ms)",
+  "allt kvar efter omläsning (19)",
+  "filen flyttas med namnet (Perc/Kick kort ny.wav)",
+  "samma namn krockar inte (Hat/Hat open 2.wav)",
+  "ljudkärnan räknar (501 ms)",
+  "ljudet ersatt",
+  "originalet undanlagt",
+  "originalet kvar efter omläsning",
+  "originalet tillbaka",
+  "truncate sparas (6.00 till 3.00 s)",
+  "bläddring behåller osparat (3)",
+  "kit kvar efter omläsning (2 pads)",
+  "pad spelar, även när biblioteket läses om samtidigt (0 running)",
+  "pad i loop stannar",
+  "kit borttaget",
+  "mappen följer med och bestämmer typen (Hat)",
+  "samma mapp igen lägger ljuden rätt utan dubbletter (2 nya)",
+  "mapp borttagen, ljuden kvar",
+  "fälla ihop i listan (true,true,true)",
+  "sidan väntar inte på iCloud (7 ms, 21 kvar)",
+  "allt kommer från iCloud efter hand (19 av 19, 2 mappar, 0 kvar)",
+  "pluggen öppnas som i Logic och minns projektet ([null,[\"SOUNDS 0.17.1\"],[\"Volume\",\"Attack\",\"Release\",\"Tune\"]])",
+  "MIDI in ger rätt ton ut (0.3534308473726543 vid 878.5546875 Hz, sedan 0)",
+  "pluggens fönster visar sidan (0.17.1 keys _tone (1080.0, 700.0))",
+  "Sync visar hur många som bara finns i iCloud (19 av 19, \"Sync 19\")",
+  "Sync går att stoppa, och ljud spelas under tiden (16 av 19 kvar)",
+  "Sync hämtar hem alla ljud (0 kvar, \"All 19 sounds are on this Mac.\")",
+  "vågformen byter till padden man spelar (Kick kort/ny, Pluck synth Am)",
+  "det valda ljudet i listan står kvar",
+  "Add sound lägger det valda ljudet, inte padden man nyss spelade",
+  "att nudda en tom pad lägger inte dit något",
+  "Add lägger ljudet på den valda padden",
+  "Edit i kits öppnar och stänger",
+  "Beat öppnas med kitet som rader",
+  "ett tryck sätter ett steg ({\"4\":[100,0,100,0]})",
+  "drag nedåt sänker anslaget (50)",
+  "ett tryck till tar bort",
+  "drag i sidled målar (4,5,6,7)",
+  "Undo",
+  "loopen är exakt en takt, svängen och Nudge ligger rätt (96000: 0,7200,25500)",
+  "loopen toppar på -1 dB (0.891)",
+  "det som klingar ut fortsätter i början av loopen",
+  "choke klipper av (0.00000)",
+  "Decay kortar ljudet",
+  "MIDI-filen är hel (61 byte)",
+  "tre slag i ett steg, jämnt fördelade (12000,14000,16000)",
+  "upprepningen följer med i MIDI (3)",
+  "håll inne ett steg och dra till fyra slag",
+  "valet står kvar när man släpper",
+  "tillbaka till ett slag",
+  "beatet går jämnt (17 slag, 0.06250)",
+  "steget man hör lyser (13)",
+  "nästa mönster tar vid (1)",
+  "Rec skriver det man spelar (6)",
+  "stopp",
+  "beatet kvar efter omläsning",
+  "loopen hamnar i biblioteket (Beatkit A 98bpm)",
+  "beat bortstädat",
+  "Play i Beat ligger under klockan (188 till 630 av 642)",
+  "kitets rattar ligger aldrig över paddarna",
+  "auto chop hittar och känner igen slagen (6 av 19, Kick,Snare,Hat)",
+  "auto chop blir ett kit (6 pads)",
+  "loopen delas till de tomma paddarna (7 pads)",
+  "auto chop bortstädad",
+  "alla effekter har en levande bild (13)",
+  "bilden visar det effekten gör (av true, på true, skillnad mot ljudet 0)",
+  "nederdelen är lika hög för alla ljud ({\"edit\":[363,363,363,363],\"chop\":[350,350,350,350],\"info\":[344,344,344,344]})",
+  "en äldre läsning skriver inte över (true true)",
+  "biblioteksfil (21 filer, varav 1 original)",
+  "borttagning",
+  "ljudmotorn går (running 1.49)",
+  "inget sticker ut i sidled (1024/1024)"
+ ],
+ "fel": [],
+ "tid": {
+  "lägga in": 1166,
+  "toner": 0,
+  "bit för bit": 16,
+  "stor fil": 1121,
+  "läsa om": 16,
+  "namnbyte": 21,
+  "förbättra och spara över": 16158,
+  "truncate": 306,
+  "bläddra": 401,
+  "kits": 845,
+  "mappar": 163,
+  "fälla ihop": 2,
+  "moln": 1435,
+  "pluggen": 2454,
+  "sync": 1823,
+  "kits: vågformen följer padden": 2738,
+  "kits: tomma pads": 15073,
+  "beat": 4974,
+  "Duons kant": 16654,
+  "auto chop": 31610,
+  "levande bilder": 156194,
+  "samma höjd": 31292,
+  "klocka": 2897,
+  "samtidigt": 136,
+  "biblioteksfil": 357,
+  "ta bort": 41,
+  "ljud": 1562
+ },
+ "plugg": {
+  "window": "(1080.0, 700.0)",
+  "kept": true,
+  "page": "0.17.1 keys _tone",
+  "level": 0.3534308473726543,
+  "params": [
+   "Volume",
+   "Attack",
+   "Release",
+   "Tune"
+  ],
+  "hz": 878.5546875,
+  "quiet": 0,
+  "found": [
+   "SOUNDS 0.17.1"
+  ],
+  "after": 0
+ },
+ "grafik": "nej: datorn kan inte rita ens en tom ruta (GitHubs virtuella Mac), så bildernas pixlar går inte att kontrollera här",
+ "klocka": "fördröjning 3 ms, base 3, output 0, störst avvikelse 11 ms, tidsstämpel true",
+ "stil": "rgb(216, 216, 211)",
+ "info": {
+  "version": "0.17.1",
+  "platform": "mac",
+  "build": "1",
+  "folder": "/Users/runner/Library/Containers/se.blonda.sounds/Data/tmp/selftest library",
+  "standard": true,
+  "icloud": false,
+  "selftest": true,
+  "plugin": false,
+  "lost": false
+ },
+ "ms": 305331
+}
+SELFTEST-END
